@@ -5,12 +5,14 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Classroom, ClassroomSchema } from './schemas/classroom.schema';
 import { Enrollment, EnrollmentSchema } from '../enrollments/schemas/enrollment.schema';
 import { Course, CourseSchema } from '../courses/schemas/course.schema';
+import { Room, RoomSchema } from '../rooms/schemas/room.schema';
 
 @Module({
   imports: [MongooseModule.forFeature([
     { name: Classroom.name, schema: ClassroomSchema },
     { name: Enrollment.name, schema: EnrollmentSchema },
     { name: Course.name, schema: CourseSchema },
+    { name: Room.name, schema: RoomSchema },
   ])],
   controllers: [ClassroomsController],
   providers: [ClassroomsService],

@@ -35,6 +35,15 @@ export class Classroom {
     @Prop()
     end_time: string;
 
+    @Prop({ type: [String], default: [] })
+    days_of_week?: string[];
+
+    @Prop()
+    start_date?: string;
+
+    @Prop()
+    end_date?: string;
+
     @Prop({ enum: Object.values(ClassroomStatus) })
     status: ClassroomStatus;
 
