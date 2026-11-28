@@ -18,7 +18,7 @@ export class AuthService {
 
     async validateUser(username: string, pass: string): Promise<any> {
         const user = await this.usersService.findOneByUsername(username);
-        if (user) {
+        if (user && user.status?.toUpperCase() !== 'INACTIVE') {
             const isValid = await this.usersService.isValidPassword(pass, user.password);
             if (isValid === true) {
                 const userRole = user.role as unknown as { _id: string, name: string };
@@ -86,7 +86,7 @@ export class AuthService {
                 secret: this.configService.get<string>('JWT_REFRESH_TOKEN_SECRET')
             });
             let user = await this.usersService.findUserByToken(refreshToken);
-            if (user) {
+            if (user && user.status?.toUpperCase() !== 'INACTIVE') {
                 const { _id, name, email, role } = user;
                 const payload = {
                     sub: "token refresh",

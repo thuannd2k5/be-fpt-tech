@@ -134,12 +134,17 @@ export class UsersService {
     if (!mongoose.Types.ObjectId.isValid(id))
       return 'not found user'
 
-    return await this.userModel.updateOne({ _id: id }, {
+    const updateData = {
       ...updateUserDto,
+      ...(updateUserDto.status?.toUpperCase() === 'INACTIVE' ? { refreshToken: '' } : {}),
       updatedBy: {
         _id: user._id,
         email: user.email
       }
+    };
+
+    return await this.userModel.updateOne({ _id: id }, {
+      ...updateData
     });
   }
 
