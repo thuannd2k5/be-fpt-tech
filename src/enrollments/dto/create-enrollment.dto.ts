@@ -10,9 +10,9 @@ export class CreateEnrollmentDto {
     @IsMongoId()
     class_id: string;
 
-    @IsNotEmpty()
+    @IsOptional()
     @IsDateString()
-    register_date: Date;
+    register_date?: string;
 
     @IsOptional()
     @IsEnum(EnrollmentStatus)

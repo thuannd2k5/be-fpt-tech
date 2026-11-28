@@ -91,7 +91,11 @@ export class EnrollmentsService {
   }
 
   private async createEnrollment(createEnrollmentDto: CreateEnrollmentDto, user: IUser) {
-    const enrollment = await this.enrollmentModel.create({ ...createEnrollmentDto, createdBy: { _id: user._id, email: user.email } });
+    const enrollment = await this.enrollmentModel.create({
+      ...createEnrollmentDto,
+      register_date: createEnrollmentDto.register_date || new Date(),
+      createdBy: { _id: user._id, email: user.email },
+    });
     const classroom = await this.classroomModel.findById(createEnrollmentDto.class_id)
       .populate({ path: 'course_id', select: 'price' })
       .lean()
