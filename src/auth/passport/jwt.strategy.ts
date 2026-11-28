@@ -22,7 +22,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     async validate(payload: IUser) {
         const currentUser = await this.usersService.findOne(payload._id) as any;
-        if (!currentUser || typeof currentUser === 'string') return null;
+        if (
+            !currentUser ||
+            typeof currentUser === 'string' ||
+            currentUser.status?.toUpperCase() === 'INACTIVE'
+        ) return null;
         const { _id, name, email, role } = currentUser;
 
         const userRole = role as unknown as { _id: string, name: string };

@@ -50,7 +50,13 @@ export class InvoicesService {
     delete filter.current; delete filter.pageSize;
     const defaultLimit = +limit || 10; const current = +currentPage || 1;
     const totalItems = await this.invoiceModel.countDocuments(filter);
-    const result = await this.invoiceModel.find(filter).select(projection).skip((current - 1) * defaultLimit).limit(defaultLimit).sort(sort as any).populate(population).exec();
+    const result = await this.invoiceModel.find(filter).select(projection)
+      .skip((current - 1) * defaultLimit)
+      .limit(defaultLimit)
+      .sort(sort as any)
+      .populate(population)
+      .populate({ path: 'enrollment_id', populate: { path: 'student_id', select: 'name email' } })
+      .exec();
     return { meta: { current, pageSize: defaultLimit, pages: Math.ceil(totalItems / defaultLimit), total: totalItems }, result };
   }
 

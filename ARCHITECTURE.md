@@ -1,7 +1,7 @@
 # Backend Architecture
 
 > **Status:** Current implementation reference  
-> **Last reviewed:** 2026-09-05  
+> **Last reviewed:** 2026-11-28  
 > **Audience:** Frontend developers, backend developers, QA and technical leads
 
 This document describes the behavior currently implemented in the NestJS backend. It is the integration contract for clients. When this document conflicts with a future implementation, update the contract and the corresponding code together.
@@ -134,6 +134,7 @@ User 1 --- * Lead (consultant)
 
 | Field | Values currently defined |
 | --- | --- |
+| `User.status` | String status; `ACTIVE` is the default and `INACTIVE` disables login, refresh and authenticated API access |
 | `Classroom.status` | `OPEN`, `COMPLETED`, `CANCELLED` |
 | `Enrollment.status` | `STUDYING`, `COMPLETED`, `CANCELLED`, `WAITING_PAYMENT` |
 
@@ -150,6 +151,7 @@ Authentication uses short-lived JWT access tokens plus a rotating refresh token:
 - Access and refresh secrets are separate environment variables: `JWT_ACCESS_TOKEN_SECRET` and `JWT_REFRESH_TOKEN_SECRET`.
 - Expiration values are read from `JWT_ACCESS_EXPIRE` and `JWT_REFRESH_EXPIRE` and interpreted as seconds.
 - Passwords are checked with bcrypt. Invalid credentials return `401 Unauthorized`.
+- Users with status `INACTIVE` cannot log in, refresh tokens, or use an existing access token. Disabling an account also revokes its stored refresh token.
 
 ### 3.2 Login and token flow
 
