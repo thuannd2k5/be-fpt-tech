@@ -1,4 +1,4 @@
-import { IsEnum, IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsEnum, IsMongoId, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { ClassroomStatus } from '../schemas/classroom.schema';
 
 export class CreateClassroomDto {
@@ -29,6 +29,19 @@ export class CreateClassroomDto {
     @IsNotEmpty()
     @IsString()
     end_time: string;
+
+    @IsOptional()
+    @IsArray()
+    @IsString({ each: true })
+    days_of_week?: string[];
+
+    @IsOptional()
+    @IsString()
+    start_date?: string;
+
+    @IsOptional()
+    @IsString()
+    end_date?: string;
 
     @IsOptional()
     @IsEnum(ClassroomStatus)

@@ -424,6 +424,104 @@ export const INIT_PERMISSION = [
         }
     },
     {
+        name: "Create new room",
+        path: "/api/v1/rooms",
+        method: "POST",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
+        name: "Get all rooms",
+        path: "/api/v1/rooms",
+        method: "GET",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
+        name: "Get available rooms by time slot",
+        path: "/api/v1/rooms/available",
+        method: "GET",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
+        name: "Get room by id",
+        path: "/api/v1/rooms/:id",
+        method: "GET",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
+        name: "Update room",
+        path: "/api/v1/rooms/:id",
+        method: "PATCH",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
+        name: "Update room availability",
+        path: "/api/v1/rooms/:id/availability",
+        method: "PATCH",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
+        name: "Delete room",
+        path: "/api/v1/rooms/:id",
+        method: "DELETE",
+        module: "ROOMS",
+        createdBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        },
+        updatedBy: {
+            _id: "6a9090869b43a4c186ecc99c",
+            email: "admin@gmail.com"
+        }
+    },
+    {
         name: "Create new lead",
         path: "/api/v1/leads",
         method: "POST",

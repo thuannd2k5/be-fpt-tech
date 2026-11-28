@@ -9,6 +9,8 @@ import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
 import { Enrollment, EnrollmentDocument } from '../enrollments/schemas/enrollment.schema';
 import { Course, CourseDocument } from '../courses/schemas/course.schema';
+import { Room, RoomDocument } from '../rooms/schemas/room.schema';
+import { hasScheduleOverlap } from '../rooms/rooms.service';
 
 @Injectable()
 export class ClassroomsService {
@@ -16,7 +18,65 @@ export class ClassroomsService {
     @InjectModel(Classroom.name) private classroomModel: SoftDeleteModel<ClassroomDocument>,
     @InjectModel(Enrollment.name) private enrollmentModel: SoftDeleteModel<EnrollmentDocument>,
     @InjectModel(Course.name) private courseModel: SoftDeleteModel<CourseDocument>,
+    @InjectModel(Room.name) private roomModel: SoftDeleteModel<RoomDocument>,
   ) { }
+
+  private async ensureRoomFreeInSlot(
+    roomName?: string,
+    startTime?: string,
+    endTime?: string,
+    targetStatus?: string,
+    excludeClassId?: string,
+    daysOfWeek?: string[],
+    startDate?: string,
+    endDate?: string,
+  ) {
+    const trimmed = roomName?.trim();
+    if (!trimmed) return;
+    const isActiveStatus = !targetStatus || ['OPEN', 'FULL'].includes(targetStatus);
+    if (!isActiveStatus) return;
+
+    const roomDoc = await this.roomModel.findOne({ name: trimmed }).exec();
+    if (roomDoc && roomDoc.isAvailable === false) {
+      throw new BadRequestException(`Phòng học "${trimmed}" hiện đang tạm ngưng sử dụng.`);
+    }
+
+    const start = startTime?.trim();
+    const end = endTime?.trim();
+    if (!start || !end) return;
+
+    const conflictFilter: Record<string, any> = {
+      room: trimmed,
+      status: { $in: ['OPEN', 'FULL'] },
+      start_time: { $lt: end },
+      end_time: { $gt: start },
+    };
+    if (excludeClassId && mongoose.Types.ObjectId.isValid(excludeClassId)) {
+      conflictFilter._id = { $ne: new mongoose.Types.ObjectId(excludeClassId) };
+    }
+
+    const candidates = await this.classroomModel
+      .find(conflictFilter)
+      .select('class_name start_time end_time days_of_week start_date end_date')
+      .lean()
+      .exec();
+
+    const conflict = candidates.find((candidate) =>
+      hasScheduleOverlap(candidate, {
+        start_time: start,
+        end_time: end,
+        days_of_week: daysOfWeek,
+        start_date: startDate,
+        end_date: endDate,
+      }),
+    );
+
+    if (conflict) {
+      throw new BadRequestException(
+        `Phòng "${trimmed}" đã có lớp "${conflict.class_name}" học từ ${conflict.start_time} đến ${conflict.end_time}.`,
+      );
+    }
+  }
 
   private async syncCapacityStatus(classroom: { _id: mongoose.Types.ObjectId; status: string; max_student: string }) {
     if (!['OPEN', 'FULL'].includes(classroom.status)) return classroom.status;
@@ -35,7 +95,20 @@ export class ClassroomsService {
   }
 
   async create(createClassroomDto: CreateClassroomDto, user: IUser) {
-    return await this.classroomModel.create({ ...createClassroomDto, createdBy: { _id: user._id, email: user.email } });
+    await this.ensureRoomFreeInSlot(
+      createClassroomDto.room,
+      createClassroomDto.start_time,
+      createClassroomDto.end_time,
+      createClassroomDto.status,
+      undefined,
+      createClassroomDto.days_of_week,
+      createClassroomDto.start_date,
+      createClassroomDto.end_date,
+    );
+    return await this.classroomModel.create({
+      ...createClassroomDto,
+      createdBy: { _id: user._id, email: user.email },
+    });
   }
 
   async findAll(currentPage: number, limit: number, qs: string) {
@@ -84,7 +157,7 @@ export class ClassroomsService {
     if (course?.status?.toUpperCase() === 'INACTIVE') return [];
 
     const classrooms = await this.classroomModel.find({ course_id: courseId, status: { $in: ['OPEN', 'FULL'] } })
-      .select('class_name room start_date end_date start_time end_time status max_student')
+      .select('class_name room start_date end_date days_of_week start_time end_time status max_student')
       .sort({ start_date: 1, start_time: 1 })
       .exec();
     const available = [];
@@ -108,7 +181,30 @@ export class ClassroomsService {
   }
 
   async update(updateClassroomDto: UpdateClassroomDto, user: IUser) {
-    return await this.classroomModel.updateOne({ _id: updateClassroomDto._id }, { ...updateClassroomDto, updatedBy: { _id: user._id, email: user.email } });
+    const existing = await this.classroomModel.findById(updateClassroomDto._id).exec();
+    const nextRoom = updateClassroomDto.room ?? existing?.room;
+    const nextStart = updateClassroomDto.start_time ?? existing?.start_time;
+    const nextEnd = updateClassroomDto.end_time ?? existing?.end_time;
+    const nextStatus = updateClassroomDto.status ?? existing?.status;
+    const nextDays = updateClassroomDto.days_of_week ?? existing?.days_of_week;
+    const nextStartDate = updateClassroomDto.start_date ?? existing?.start_date;
+    const nextEndDate = updateClassroomDto.end_date ?? existing?.end_date;
+
+    await this.ensureRoomFreeInSlot(
+      nextRoom,
+      nextStart,
+      nextEnd,
+      nextStatus,
+      updateClassroomDto._id,
+      nextDays,
+      nextStartDate,
+      nextEndDate,
+    );
+
+    return await this.classroomModel.updateOne(
+      { _id: updateClassroomDto._id },
+      { ...updateClassroomDto, updatedBy: { _id: user._id, email: user.email } },
+    );
   }
 
   async remove(id: string, user: IUser) {

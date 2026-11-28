@@ -114,5 +114,26 @@ export class DatabasesService implements OnModuleInit {
                 this.logger.log('>>> ALREADY INIT SAMPLE DATA')
             }
         }
+
+        await this.ensureRoomPermissions();
+    }
+
+    private async ensureRoomPermissions() {
+        const roomPermissions = INIT_PERMISSION.filter((item) => item.module === 'ROOMS');
+        if (!roomPermissions.length) return;
+
+        const roomPermissionIds = [];
+        for (const perm of roomPermissions) {
+            let doc = await this.permissionModel.findOne({ path: perm.path, method: perm.method }).exec();
+            if (!doc) {
+                doc = await this.permissionModel.create(perm);
+            }
+            roomPermissionIds.push(doc._id);
+        }
+
+        await this.roleModel.updateMany(
+            { name: { $in: [ADMIN_ROLE, 'MANAGER', 'Manager'] } },
+            { $addToSet: { permissions: { $each: roomPermissionIds } } },
+        ).exec();
     }
 }
