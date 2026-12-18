@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateMessageDto } from './dto/create-message.dto';
 import { UpdateMessageDto } from './dto/update-message.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -8,6 +8,8 @@ import { SoftDeleteModel } from 'mongoose-delete';
 import mongoose from 'mongoose';
 import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
+import { auditOwner, conversationScope } from '../conversations/conversation-scope';
+import { needsTeacherReview, requireScope } from '../users/role-scope';
 
 @Injectable()
 export class MessagesService {
@@ -20,19 +22,24 @@ export class MessagesService {
   ) {}
 
   async create(createMessageDto: CreateMessageDto, user: IUser) {
-    const senderId = createMessageDto.sender_id || user._id;
+    requireScope(!needsTeacherReview(user));
+    const { conversation_id, message_type } = createMessageDto;
+    const content = createMessageDto.content.trim();
+    if (!content || content.length > 4000) throw new BadRequestException('Nội dung tin nhắn phải có từ 1 đến 4000 ký tự.');
+    const scope = { _id: conversation_id, ...conversationScope(user) };
+    if (!(await this.conversationModel.exists(scope))) throw new NotFoundException('Không tìm thấy hội thoại.');
     const newMessage = await this.messageModel.create({
-      ...createMessageDto,
-      sender_id: senderId,
+      conversation_id, content, message_type,
+      sender_id: user._id,
       createdBy: { _id: user._id, email: user.email },
     });
 
     // Cập nhật tin nhắn gần nhất vào conversation
     if (createMessageDto.conversation_id) {
       await this.conversationModel.updateOne(
-        { _id: createMessageDto.conversation_id },
+        scope,
         {
-          last_message: createMessageDto.content,
+          last_message: content,
           last_message_at: new Date(),
           updatedBy: { _id: user._id, email: user.email },
         },
@@ -42,20 +49,26 @@ export class MessagesService {
     return newMessage;
   }
 
-  async findAll(currentPage: number, limit: number, qs: string) {
-    const { filter, sort, population, projection } = aqp(qs);
+  private async conversationsFor(user: IUser) {
+    return this.conversationModel.find(conversationScope(user)).select('_id').lean().exec();
+  }
+
+  async findAll(currentPage: number, limit: number, qs: string, user: IUser) {
+    const { filter, sort, projection } = aqp(qs);
     delete filter.current;
     delete filter.pageSize;
-    const defaultLimit = +limit || 1000;
-    const current = +currentPage || 1;
-    const totalItems = await this.messageModel.countDocuments(filter);
+    const defaultLimit = Math.max(1, Math.min(1000, +limit || 100));
+    const current = Math.max(1, +currentPage || 1);
+    const ids = await this.conversationsFor(user);
+    const scopedFilter = { $and: [filter, { conversation_id: { $in: ids.map(item => item._id) } }] };
+    const totalItems = await this.messageModel.countDocuments(scopedFilter);
     const result = await this.messageModel
-      .find(filter)
+      .find(scopedFilter)
       .select(projection)
       .skip((current - 1) * defaultLimit)
       .limit(defaultLimit)
       .sort((sort as any) || { createdAt: 1 })
-      .populate(population)
+      .populate('sender_id', 'name')
       .exec();
 
     return {
@@ -69,29 +82,38 @@ export class MessagesService {
     };
   }
 
-  async findOne(id: string) {
-    if (!mongoose.Types.ObjectId.isValid(id)) return 'not found message';
-    return await this.messageModel
-      .findOne({ _id: id })
-      .populate('sender_id conversation_id');
+  async findOne(id: string, user: IUser) {
+    if (!mongoose.Types.ObjectId.isValid(id)) throw new NotFoundException('Không tìm thấy tin nhắn.');
+    const ids = await this.conversationsFor(user);
+    const message = await this.messageModel.findOne({ _id: id, conversation_id: { $in: ids.map(item => item._id) } })
+      .populate('sender_id', 'name');
+    if (!message) throw new NotFoundException('Không tìm thấy tin nhắn.');
+    return message;
   }
 
   async update(updateMessageDto: UpdateMessageDto, user: IUser) {
-    return await this.messageModel.updateOne(
-      { _id: updateMessageDto._id },
+    await this.findOne(updateMessageDto._id, user);
+    const content = updateMessageDto.content?.trim();
+    if (!content || content.length > 4000) throw new BadRequestException('Nội dung tin nhắn không hợp lệ.');
+    const result = await this.messageModel.updateOne(
+      { _id: updateMessageDto._id, 'createdBy._id': auditOwner(user) },
       {
-        ...updateMessageDto,
+        content,
         updatedBy: { _id: user._id, email: user.email },
       },
     );
+    if (!result.matchedCount) throw new NotFoundException('Không tìm thấy tin nhắn.');
+    return result;
   }
 
   async remove(id: string, user: IUser) {
-    if (!mongoose.Types.ObjectId.isValid(id)) return 'not found message';
-    await this.messageModel.updateOne(
-      { _id: id },
+    await this.findOne(id, user);
+    const filter = { _id: id, 'createdBy._id': auditOwner(user) };
+    const result = await this.messageModel.updateOne(
+      filter,
       { deletedBy: { _id: user._id, email: user.email } },
     );
-    return await this.messageModel.delete({ _id: id });
+    if (!result.matchedCount) throw new NotFoundException('Không tìm thấy tin nhắn.');
+    return await this.messageModel.delete(filter);
   }
 }

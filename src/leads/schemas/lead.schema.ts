@@ -21,6 +21,12 @@ export class Lead {
     @Prop({ type: mongoose.Schema.Types.ObjectId, ref: User.name })
     consultant_id: mongoose.Schema.Types.ObjectId;
 
+    @Prop({ type: mongoose.Schema.Types.ObjectId, ref: User.name, index: true })
+    requester_id?: mongoose.Types.ObjectId;
+
+    @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Enrollment' })
+    enrollment_id?: mongoose.Types.ObjectId;
+
     @Prop()
     status: string;
 
@@ -35,7 +41,7 @@ export class Lead {
 
     @Prop({ type: Object })
     updatedBy: {
-        _id: mongoose.Schema.Types.ObjectId,
+        _id: mongoose.Types.ObjectId,
         email: string
     };
 

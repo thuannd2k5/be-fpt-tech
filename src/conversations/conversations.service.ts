@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { UpdateConversationDto } from './dto/update-conversation.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -7,30 +7,35 @@ import { SoftDeleteModel } from 'mongoose-delete';
 import mongoose from 'mongoose';
 import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
+import { User, UserDocument } from '../users/schemas/user.schema';
+import { needsTeacherReview, requireScope } from '../users/role-scope';
+import { auditOwner, conversationScope } from './conversation-scope';
 
 @Injectable()
 export class ConversationsService {
   constructor(
     @InjectModel(Conversation.name)
     private conversationModel: SoftDeleteModel<ConversationDocument>,
+    @InjectModel(User.name) private userModel: SoftDeleteModel<UserDocument>,
   ) {}
 
   private userPopulateOptions() {
     return [
       {
         path: 'participants',
-        select: '_id name email role phone avatar status',
+        select: '_id name email role avatar status',
         populate: { path: 'role', select: '_id name' },
       },
       {
         path: 'participant_id',
-        select: '_id name email role phone avatar status',
+        select: '_id name email role avatar status',
         populate: { path: 'role', select: '_id name' },
       },
     ];
   }
 
   async create(createConversationDto: CreateConversationDto, user: IUser) {
+    requireScope(!needsTeacherReview(user));
     const userIdStr = String(user._id);
     const userObjId = mongoose.Types.ObjectId.isValid(userIdStr) ? new mongoose.Types.ObjectId(userIdStr) : null;
 
@@ -39,9 +44,22 @@ export class ConversationsService {
       targetIdStr = createConversationDto.participants.find(p => p && String(p) !== userIdStr);
     }
     const targetObjId = (targetIdStr && mongoose.Types.ObjectId.isValid(targetIdStr)) ? new mongoose.Types.ObjectId(String(targetIdStr)) : null;
+    const direct = !createConversationDto.type || createConversationDto.type === 'DIRECT';
+    const ids = [...new Set([
+      userIdStr,
+      ...(targetIdStr ? [String(targetIdStr)] : []),
+      ...(direct ? [] : createConversationDto.participants || []),
+    ])];
+    if (ids.length < 2 || ids.length > 50 || ids.some(id => !mongoose.Types.ObjectId.isValid(id)) || (direct && !targetObjId)) {
+      throw new BadRequestException('Hãy chọn thành viên hợp lệ để bắt đầu trò chuyện.');
+    }
+    const available = await this.userModel.countDocuments({
+      _id: { $in: ids }, status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] },
+    });
+    if (available !== ids.length) throw new BadRequestException('Có thành viên không thể nhận tin nhắn.');
 
     // Tìm kiếm hội thoại 1-1 đã có sẵn
-    if (targetObjId && (!createConversationDto.type || createConversationDto.type === 'DIRECT')) {
+    if (targetObjId && direct) {
       const orConditions: any[] = [];
       if (userObjId) {
         orConditions.push(
@@ -56,27 +74,14 @@ export class ConversationsService {
       );
 
       const existing = await this.conversationModel
-        .findOne({ $or: orConditions })
+        .findOne({ type: { $in: ['DIRECT', null] }, $or: orConditions })
         .populate(this.userPopulateOptions());
       if (existing) {
         return existing;
       }
     }
 
-    // Xây dựng danh sách participants hợp lệ
-    const validIdsSet = new Set<string>();
-    if (userObjId) validIdsSet.add(userIdStr);
-    if (targetObjId) validIdsSet.add(String(targetIdStr));
-
-    if (Array.isArray(createConversationDto.participants)) {
-      for (const p of createConversationDto.participants) {
-        if (p && mongoose.Types.ObjectId.isValid(p)) {
-          validIdsSet.add(String(p));
-        }
-      }
-    }
-
-    const participantsArray = Array.from(validIdsSet).map(id => new mongoose.Types.ObjectId(id));
+    const participantsArray = ids.map(id => new mongoose.Types.ObjectId(id));
 
     const created = await this.conversationModel.create({
       title: createConversationDto.title || 'Cuộc trò chuyện',
@@ -92,39 +97,23 @@ export class ConversationsService {
   }
 
   async findMyConversations(user: IUser) {
-    if (!user?._id) return [];
-    const userIdStr = String(user._id);
-    const userObjId = mongoose.Types.ObjectId.isValid(userIdStr) ? new mongoose.Types.ObjectId(userIdStr) : null;
-
-    const conditions: any[] = [
-      { participants: userIdStr },
-      { participant_id: userIdStr },
-      { 'createdBy._id': userIdStr },
-    ];
-    if (userObjId) {
-      conditions.push(
-        { participants: userObjId },
-        { participant_id: userObjId },
-        { 'createdBy._id': userObjId },
-      );
-    }
-
     return await this.conversationModel
-      .find({ $or: conditions })
+      .find(conversationScope(user))
       .sort({ updatedAt: -1, last_message_at: -1 })
       .populate(this.userPopulateOptions())
       .exec();
   }
 
-  async findAll(currentPage: number, limit: number, qs: string) {
-    const { filter, sort, population, projection } = aqp(qs);
+  async findAll(currentPage: number, limit: number, qs: string, user: IUser) {
+    const { filter, sort, projection } = aqp(qs);
     delete filter.current;
     delete filter.pageSize;
     const defaultLimit = +limit || 10;
     const current = +currentPage || 1;
-    const totalItems = await this.conversationModel.countDocuments(filter);
+    const scopedFilter = { $and: [conversationScope(user), filter] };
+    const totalItems = await this.conversationModel.countDocuments(scopedFilter);
     const result = await this.conversationModel
-      .find(filter)
+      .find(scopedFilter)
       .select(projection)
       .skip((current - 1) * defaultLimit)
       .limit(defaultLimit)
@@ -143,29 +132,35 @@ export class ConversationsService {
     };
   }
 
-  async findOne(id: string) {
-    if (!mongoose.Types.ObjectId.isValid(id)) return 'not found conversation';
-    return await this.conversationModel
-      .findOne({ _id: id })
+  async findOne(id: string, user: IUser) {
+    if (!mongoose.Types.ObjectId.isValid(id)) throw new NotFoundException('Không tìm thấy hội thoại.');
+    const conversation = await this.conversationModel
+      .findOne({ _id: id, ...conversationScope(user) })
       .populate(this.userPopulateOptions());
+    if (!conversation) throw new NotFoundException('Không tìm thấy hội thoại.');
+    return conversation;
   }
 
   async update(updateConversationDto: UpdateConversationDto, user: IUser) {
-    return await this.conversationModel.updateOne(
-      { _id: updateConversationDto._id },
+    const result = await this.conversationModel.updateOne(
+      { _id: updateConversationDto._id, 'createdBy._id': auditOwner(user) },
       {
-        ...updateConversationDto,
+        title: updateConversationDto.title?.trim(),
         updatedBy: { _id: user._id, email: user.email },
       },
     );
+    if (!result.matchedCount) throw new NotFoundException('Không tìm thấy hội thoại.');
+    return result;
   }
 
   async remove(id: string, user: IUser) {
-    if (!mongoose.Types.ObjectId.isValid(id)) return 'not found conversation';
-    await this.conversationModel.updateOne(
-      { _id: id },
+    await this.findOne(id, user);
+    const filter = { _id: id, 'createdBy._id': auditOwner(user) };
+    const result = await this.conversationModel.updateOne(
+      filter,
       { deletedBy: { _id: user._id, email: user.email } },
     );
-    return await this.conversationModel.delete({ _id: id });
+    if (!result.matchedCount) throw new NotFoundException('Không tìm thấy hội thoại.');
+    return await this.conversationModel.delete(filter);
   }
 }

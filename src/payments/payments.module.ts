@@ -5,14 +5,17 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Payment, PaymentSchema } from './schemas/payment.schema';
 import { Invoice, InvoiceSchema } from '../invoices/schemas/invoice.schema';
 import { Enrollment, EnrollmentSchema } from '../enrollments/schemas/enrollment.schema';
+import { Refund, RefundSchema } from './schemas/refund.schema';
+import { RefundsService } from './refunds.service';
 
 @Module({
   imports: [MongooseModule.forFeature([
     { name: Payment.name, schema: PaymentSchema },
     { name: Invoice.name, schema: InvoiceSchema },
-    { name: Enrollment.name, schema: EnrollmentSchema }
+    { name: Enrollment.name, schema: EnrollmentSchema },
+    { name: Refund.name, schema: RefundSchema },
   ])],
   controllers: [PaymentsController],
-  providers: [PaymentsService],
+  providers: [PaymentsService, RefundsService],
 })
 export class PaymentsModule { }

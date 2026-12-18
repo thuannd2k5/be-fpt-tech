@@ -2,6 +2,7 @@ export interface IUser {
     _id: string,
     name: string,
     email: string,
+    status?: string,
     sessionVersion?: number,
     role: {
         _id: string,

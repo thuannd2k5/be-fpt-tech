@@ -22,7 +22,8 @@ export class AuthService {
             const isValid = await this.usersService.isValidPassword(pass, user.password);
             if (isValid === true) {
                 const userRole = user.role as unknown as { _id: string, name: string };
-                const temp = await this.roleService.findOne(userRole._id);
+                const temp = userRole && await this.roleService.findOne(userRole._id);
+                if (!temp || temp.isActive === false) return null;
 
                 const objUser = {
                     ...user.toObject(),
@@ -35,7 +36,7 @@ export class AuthService {
     }
 
     async login(user: IUser, response: Response) {
-        const { _id, name, email, role, permissions } = user;
+        const { _id, name, email, role, permissions, status } = user;
         const sessionVersion = user.sessionVersion ?? 0;
         const payload = {
             sub: "token login",
@@ -64,6 +65,7 @@ export class AuthService {
                 name,
                 email,
                 role,
+                status,
                 permissions
             }
         };
@@ -90,7 +92,10 @@ export class AuthService {
             });
             let user = await this.usersService.findUserByToken(refreshToken);
             if (user && user.status?.toUpperCase() !== 'INACTIVE') {
-                const { _id, name, email, role } = user;
+                const { _id, name, email, role, status } = user;
+                const userRole = role as unknown as { _id: string } | undefined;
+                const temp = userRole && await this.roleService.findOne(userRole._id);
+                if (!temp || temp.isActive === false) throw new BadRequestException('Vai trò của tài khoản đã ngừng hoạt động.');
                 const sessionVersion = user.sessionVersion ?? 0;
                 const payload = {
                     sub: "token refresh",
@@ -106,10 +111,6 @@ export class AuthService {
                 const stored = await this.usersService.updateUserToken(refresh_token, _id.toString(), sessionVersion);
                 if (!stored.matchedCount) throw new BadRequestException('Vui lòng đăng nhập lại.');
 
-                //fetch user role
-                const userRole = user.role as unknown as { _id: string, name: string };
-                const temp = await this.roleService.findOne(userRole._id);
-
                 //set refresh token to cookie
                 response.clearCookie('refresh_token');
                 response.cookie('refresh_token', refresh_token, {
@@ -124,6 +125,7 @@ export class AuthService {
                         name,
                         email,
                         role,
+                        status,
                         permissions: temp?.permissions ?? []
                     }
                 };

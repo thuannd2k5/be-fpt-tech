@@ -10,9 +10,12 @@ import { IUser } from '../users/user.interface';
 import { Enrollment, EnrollmentDocument } from '../enrollments/schemas/enrollment.schema';
 import { Course, CourseDocument } from '../courses/schemas/course.schema';
 import { Room, RoomDocument } from '../rooms/schemas/room.schema';
-import { hasScheduleOverlap } from '../rooms/rooms.service';
+import { hasScheduleOverlap, ScheduleWindow } from '../rooms/rooms.service';
 import { listSessions, weekdayOfDate } from '../academic/academic-schedule';
 import { ClassSession, ClassSessionDocument } from '../academic/class-session.schema';
+import { SchedulesService } from '../schedules/schedules.service';
+import { isAdmin, isManager, isTeacher, needsTeacherReview, requireScope, roleName } from '../users/role-scope';
+import { UsersService } from '../users/users.service';
 
 @Injectable()
 export class ClassroomsService {
@@ -22,6 +25,8 @@ export class ClassroomsService {
     @InjectModel(Course.name) private courseModel: SoftDeleteModel<CourseDocument>,
     @InjectModel(Room.name) private roomModel: SoftDeleteModel<RoomDocument>,
     @InjectModel(ClassSession.name) private sessionModel: SoftDeleteModel<ClassSessionDocument>,
+    private readonly schedules: SchedulesService,
+    private readonly users: UsersService,
   ) { }
 
   private async ensureRoomFreeInSlot(
@@ -128,6 +133,8 @@ export class ClassroomsService {
   }
 
   async create(createClassroomDto: CreateClassroomDto, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
+    await this.checkTeacher(user, String(createClassroomDto.teacher_id), createClassroomDto, createClassroomDto.status);
     await this.ensureRoomFreeInSlot(
       createClassroomDto.room,
       createClassroomDto.start_time,
@@ -175,7 +182,9 @@ export class ClassroomsService {
 
   async findOne(id: string) {
     if (!mongoose.Types.ObjectId.isValid(id)) return 'not found classroom';
-    const classroom = await this.classroomModel.findOne({ _id: id }).populate('course_id teacher_id');
+    const classroom = await this.classroomModel.findOne({ _id: id })
+      .populate('course_id')
+      .populate('teacher_id', 'name email');
     if (classroom) {
       classroom.status = await this.syncCapacityStatus(classroom) as typeof classroom.status;
     }
@@ -203,6 +212,7 @@ export class ClassroomsService {
   }
 
   async findTeaching(user: IUser) {
+    requireScope(isTeacher(user));
     const classrooms = await this.classroomModel.find({ teacher_id: user._id })
       .populate('course_id teacher_id', 'name email')
       .sort({ start_time: 1 })
@@ -214,6 +224,7 @@ export class ClassroomsService {
   }
 
   async update(updateClassroomDto: UpdateClassroomDto, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
     const existing = await this.classroomModel.findById(updateClassroomDto._id).exec();
     const nextRoom = updateClassroomDto.room ?? existing?.room;
     const nextStart = updateClassroomDto.start_time ?? existing?.start_time;
@@ -222,6 +233,9 @@ export class ClassroomsService {
     const nextDays = updateClassroomDto.days_of_week ?? existing?.days_of_week;
     const nextStartDate = updateClassroomDto.start_date ?? existing?.start_date;
     const nextEndDate = updateClassroomDto.end_date ?? existing?.end_date;
+    await this.checkTeacher(user, String(updateClassroomDto.teacher_id ?? existing?.teacher_id ?? ''), {
+      start_time: nextStart, end_time: nextEnd, start_date: nextStartDate, end_date: nextEndDate, days_of_week: nextDays,
+    }, nextStatus, updateClassroomDto._id);
 
     await this.ensureRoomFreeInSlot(
       nextRoom,
@@ -241,8 +255,26 @@ export class ClassroomsService {
   }
 
   async remove(id: string, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
     if (!mongoose.Types.ObjectId.isValid(id)) return 'not found classroom';
     await this.classroomModel.updateOne({ _id: id }, { deletedBy: { _id: user._id, email: user.email } });
     return await this.classroomModel.delete({ _id: id });
+  }
+
+  private async checkTeacher(user: IUser, teacher: string, slot: ScheduleWindow, status?: string, exclude?: string) {
+    if (status && !['OPEN', 'FULL'].includes(status)) return;
+    const candidate = await this.users.findOne(teacher);
+    const role = candidate && typeof candidate !== 'string' ? candidate.role as unknown as { name?: string } : undefined;
+    if (!candidate || typeof candidate === 'string' || !['TEACHER', 'GIANG VIEN'].includes(roleName(role?.name)) ||
+        needsTeacherReview(candidate) || candidate.status?.toUpperCase() === 'INACTIVE') {
+      throw new BadRequestException('Hãy chọn giảng viên đang hoạt động.');
+    }
+    if (!slot.days_of_week?.length || !slot.start_date || !slot.end_date || !slot.start_time || !slot.end_time) return;
+    const [entry] = await this.schedules.teacherOptions(
+      user, slot.days_of_week, slot.start_time, slot.end_time, slot.start_date, slot.end_date, exclude, teacher,
+    );
+    if (entry?.availability === 'BUSY' || entry?.availability === 'BOOKED') {
+      throw new BadRequestException('Giảng viên đã báo bận hoặc có lớp trùng khung giờ.');
+    }
   }
 }

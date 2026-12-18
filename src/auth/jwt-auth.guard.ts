@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY, IS_PUBLIC_PERMISSION } from '../decorator/customize';
 import { Request } from 'express';
+import { needsTeacherReview } from '../users/role-scope';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
@@ -34,6 +35,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
         //check permissions
         const targetMethod = request.method;
         const targetEndpoint = request.route.path as string;
+        if (needsTeacherReview(user) && !/^\/api\/v\d+\/auth\/(account|logout)$/.test(targetEndpoint)) {
+            throw new ForbiddenException('Tài khoản đang chờ duyệt hoặc hồ sơ chưa được duyệt.');
+        }
         const permissions = user?.permissions ?? [];
 
         let isExist = permissions.find(permission =>

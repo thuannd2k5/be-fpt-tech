@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { CreateUserDto, RegisterUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import bcrypt from "bcryptjs";
@@ -11,6 +11,7 @@ import aqp from 'api-query-params';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { USER_ROLE } from '../databases/sample';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
+import { isAdmin, isConsultant, isManager, needsTeacherReview, requireScope, roleName } from './role-scope';
 
 const resetEmail = (email: string) =>
   new RegExp('^' + email.trim().replace(/[$.*+?^{}()|[\]\\]/g, '\\$&') + '$', 'i');
@@ -33,6 +34,10 @@ export class UsersService {
 
   async create(createUserDto: CreateUserDto, user: IUser) {
     const { name, password, role, email, phone, age, gender, address, birthday, subject, experience_years } = createUserDto;
+    const targetRole = await this.roleModel.findOne({ _id: role, isActive: { $ne: false } }).select('name').lean().exec();
+    if (!targetRole) throw new BadRequestException('Vai trò không tồn tại hoặc đã tắt.');
+    requireScope(isAdmin(user) ||
+      ((isManager(user) || isConsultant(user)) && ['STUDENT', 'HOC VIEN', 'NORMAL USER'].includes(roleName(targetRole.name))));
     const hashPassword = await this.hashPassword(password);
     const isExist = await this.userModel.findOne({ email });
     if (isExist) {
@@ -67,7 +72,7 @@ export class UsersService {
       throw new BadRequestException(`Email ${email} da ton tai tren he thong. Vui long su dung email khac!`);
     }
     const roleUser = await this.roleModel.findOne({ name: USER_ROLE });
-    const isTeacher = !!(subject || (experience_years !== undefined && experience_years !== null));
+    const isTeacher = Boolean(subject?.trim());
     let newRegister = await this.userModel.create({
       name,
       email,
@@ -83,30 +88,32 @@ export class UsersService {
     return newRegister;
   }
 
-  async findAll(currentPage: number, limit: number, qs: string) {
-    const { filter, sort, population, projection } = aqp(qs);
+  async findAll(currentPage: number, limit: number, qs: string, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user) || isConsultant(user));
+    const { filter, sort } = aqp(qs);
     delete filter.current;
     delete filter.pageSize;
 
-    let offset = (+currentPage - 1) * (+limit);
-    let defaultLimit = +limit ? +limit : 10;
-    const totalItems = (await this.userModel.find(filter)).length;
+    const current = Math.max(1, currentPage || 1);
+    const defaultLimit = Math.min(1000, Math.max(1, limit || 10));
+    const relevantNames = isManager(user) ? ['TEACHER', 'GIANG VIEN', 'STUDENT', 'HOC VIEN'] : ['STUDENT', 'HOC VIEN', 'NORMAL USER'];
+    const relevantRoles = !isAdmin(user) ? (await this.roleModel.find().select('name').lean().exec())
+      .filter(item => relevantNames.includes(roleName(item.name))) : null;
+    const scope = relevantRoles ? { $and: [filter, { role: { $in: relevantRoles.map(item => item._id) } }] } : filter;
+    const totalItems = await this.userModel.countDocuments(scope);
     const totalPages = Math.ceil(totalItems / defaultLimit);
 
-    const result = await this.userModel.find(filter)
-      .skip(offset)
+    const result = await this.userModel.find(scope)
+      .skip((current - 1) * defaultLimit)
       .limit(defaultLimit)
       .sort(sort as any)
-      .select(projection)
-      .select('-password')
       .populate({ path: 'role', select: { _id: 1, name: 1 } })
-      .populate(population)
       .exec();
 
     return {
       meta: {
-        current: currentPage, //trang hiện tại
-        pageSize: limit, //số lượng bản ghi đã lấy
+        current,
+        pageSize: defaultLimit,
         pages: totalPages, //tổng số trang với điều kiện query
         total: totalItems // tổng số phần tử (số bản ghi)
       },
@@ -125,6 +132,7 @@ export class UsersService {
 
   async findOneByUsername(username: string) {
     return await this.userModel.findOne({ email: username })
+      .select('+password')
       .populate({ path: "role", select: { name: 1 } });
   }
 
@@ -172,8 +180,21 @@ export class UsersService {
     if (!mongoose.Types.ObjectId.isValid(id))
       return 'not found user'
 
+    const { role, status, name, full_name, email, phone, address, age, gender, birthday, subject, experience_years } = updateUserDto;
+    if (!isAdmin(user)) {
+      requireScope(isManager(user));
+      const candidate = await this.userModel.findById(id).populate('role', 'name').exec();
+      const candidateRole = candidate?.role as { _id?: unknown; name?: string } | undefined;
+      requireScope(!!candidate && ['TEACHER', 'GIANG VIEN', 'STUDENT', 'HOC VIEN'].includes(roleName(candidateRole?.name)) &&
+        (!role || String(role) === String(candidateRole?._id)) && !needsTeacherReview(candidate) &&
+        (!status || ['ACTIVE', 'INACTIVE'].includes(status.toUpperCase())));
+    }
+    if (isAdmin(user) && role && !await this.roleModel.exists({ _id: role, isActive: { $ne: false } })) {
+      throw new BadRequestException('Vai trò không tồn tại hoặc đã tắt.');
+    }
     const updateData = {
-      ...updateUserDto,
+      name, full_name, email, phone, address, age, gender, birthday, subject, experience_years, status,
+      ...(isAdmin(user) && role ? { role } : {}),
       ...(updateUserDto.status?.toUpperCase() === 'INACTIVE' ? { refreshToken: '' } : {}),
       updatedBy: {
         _id: user._id,
@@ -215,6 +236,7 @@ export class UsersService {
   }
 
   async remove(id: string, user: IUser) {
+    requireScope(isAdmin(user));
 
     if (!mongoose.Types.ObjectId.isValid(id))
       return 'not found user'
@@ -247,22 +269,18 @@ export class UsersService {
   }
 
   async approveTeacher(id: string, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
     if (!mongoose.Types.ObjectId.isValid(id)) {
       throw new BadRequestException('ID người dùng không hợp lệ');
     }
 
-    const teacherRole = await this.roleModel.findOne({ name: { $regex: /^TEACHER$/i } });
+    const teacherRole = await this.roleModel.findOne({ name: { $in: [/^TEACHER$/i, /^GIẢNG VIÊN$/i, /^GIANG VIEN$/i] }, isActive: { $ne: false } });
     if (!teacherRole) {
       throw new BadRequestException('Không tìm thấy Role TEACHER trong hệ thống');
     }
 
-    const targetUser = await this.userModel.findById(id);
-    if (!targetUser) {
-      throw new BadRequestException('Không tìm thấy người dùng');
-    }
-
-    await this.userModel.updateOne(
-      { _id: id },
+    const updated = await this.userModel.findOneAndUpdate(
+      { _id: id, status: 'PENDING' },
       {
         role: teacherRole._id,
         status: 'ACTIVE',
@@ -270,67 +288,47 @@ export class UsersService {
           _id: user._id,
           email: user.email,
         },
-      }
-    );
-
-    return await this.userModel.findById(id)
+      }, { new: true },
+    )
       .select('-password')
       .populate({ path: 'role', select: { _id: 1, name: 1 } });
+    if (!updated) throw new ConflictException('Hồ sơ giảng viên không còn ở trạng thái chờ duyệt.');
+    return updated;
   }
 
   async rejectTeacher(id: string, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
     if (!mongoose.Types.ObjectId.isValid(id)) {
       throw new BadRequestException('ID người dùng không hợp lệ');
     }
 
-    const targetUser = await this.userModel.findById(id);
-    if (!targetUser) {
-      throw new BadRequestException('Không tìm thấy người dùng');
-    }
-
-    await this.userModel.updateOne(
-      { _id: id },
+    const updated = await this.userModel.findOneAndUpdate(
+      { _id: id, status: 'PENDING' },
       {
         status: 'REJECTED',
         updatedBy: {
           _id: user._id,
           email: user.email,
         },
-      }
-    );
-
-    return await this.userModel.findById(id)
+      }, { new: true },
+    )
       .select('-password')
       .populate({ path: 'role', select: { _id: 1, name: 1 } });
+    if (!updated) throw new ConflictException('Hồ sơ giảng viên không còn ở trạng thái chờ duyệt.');
+    return updated;
   }
 
-  async getPendingTeachers(currentPage: number = 1, limit: number = 10) {
-    const teacherRole = await this.roleModel.findOne({ name: { $regex: /^TEACHER$/i } });
-    const teacherRoleId = teacherRole?._id;
-
-    const offset = (+currentPage - 1) * (+limit);
-    const defaultLimit = +limit ? +limit : 10;
-
-    const filter: any = {
-      $and: [
-        {
-          $or: [
-            { status: 'PENDING' },
-            {
-              subject: { $exists: true, $nin: ['', null] },
-              status: { $nin: ['REJECTED', 'ACTIVE'] }
-            }
-          ]
-        },
-        ...(teacherRoleId ? [{ role: { $ne: teacherRoleId } }] : [])
-      ]
-    };
+  async getPendingTeachers(currentPage: number, limit: number, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
+    const current = Math.max(1, currentPage || 1);
+    const defaultLimit = Math.min(100, Math.max(1, limit || 10));
+    const filter = { status: 'PENDING' };
 
     const totalItems = await this.userModel.countDocuments(filter);
     const totalPages = Math.ceil(totalItems / defaultLimit);
 
     const result = await this.userModel.find(filter)
-      .skip(offset)
+      .skip((current - 1) * defaultLimit)
       .limit(defaultLimit)
       .sort({ createdAt: -1 })
       .select('-password')
@@ -338,13 +336,26 @@ export class UsersService {
 
     return {
       meta: {
-        current: currentPage,
+        current,
         pageSize: defaultLimit,
         pages: totalPages,
         total: totalItems
       },
       result
     };
+  }
+
+  async findContacts(currentPage: number, limit: number, user: IUser) {
+    requireScope(!needsTeacherReview(user));
+    const current = Math.max(1, currentPage || 1);
+    const pageSize = Math.min(1000, Math.max(1, limit || 20));
+    const filter = { _id: { $ne: user._id }, status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] } };
+    const [total, result] = await Promise.all([
+      this.userModel.countDocuments(filter),
+      this.userModel.find(filter).select('name email role').populate('role', 'name')
+        .sort({ name: 1, _id: 1 }).skip((current - 1) * pageSize).limit(pageSize).exec(),
+    ]);
+    return { meta: { current, pageSize, pages: Math.ceil(total / pageSize), total }, result };
   }
 }
 

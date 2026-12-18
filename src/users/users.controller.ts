@@ -24,9 +24,10 @@ export class UsersController {
   findAll(
     @Query('current') page: string,
     @Query('pageSize') limit: string,
-    @Query() qs: string
+    @Query() qs: string,
+    @User() user: IUser,
   ) {
-    return this.usersService.findAll(+page, +limit, qs);
+    return this.usersService.findAll(+page, +limit, qs, user);
   }
 
   @Get('contacts')
@@ -35,9 +36,9 @@ export class UsersController {
   getContacts(
     @Query('current') page: string,
     @Query('pageSize') limit: string,
-    @Query() qs: string
+    @User() user: IUser,
   ) {
-    return this.usersService.findAll(+page || 1, +limit || 1000, qs);
+    return this.usersService.findContacts(+page || 1, +limit || 1000, user);
   }
 
   @Patch('me')
@@ -53,8 +54,9 @@ export class UsersController {
   getPendingTeachers(
     @Query('current') page: string,
     @Query('pageSize') limit: string,
+    @User() user: IUser,
   ) {
-    return this.usersService.getPendingTeachers(+page || 1, +limit || 10);
+    return this.usersService.getPendingTeachers(+page || 1, +limit || 10, user);
   }
 
   @Patch('approve-teacher/:id')

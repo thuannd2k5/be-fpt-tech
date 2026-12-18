@@ -28,17 +28,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             currentUser.status?.toUpperCase() === 'INACTIVE' ||
             (currentUser.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)
         ) return null;
-        const { _id, name, email, role } = currentUser;
+        const { _id, name, email, role, status } = currentUser;
 
-        const userRole = role as unknown as { _id: string, name: string };
-        const temp = (await this.roleService.findOne(userRole._id)).toObject();
+        const userRole = role as unknown as { _id: string } | undefined;
+        const currentRole = userRole && await this.roleService.findOne(userRole._id);
+        if (!currentRole || currentRole.isActive === false) return null;
 
         return {
             _id,
             name,
             email,
             role,
-            permissions: temp?.permissions ?? []
+            status,
+            permissions: currentRole.permissions ?? []
         };
     }
 }

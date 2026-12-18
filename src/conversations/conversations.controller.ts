@@ -23,8 +23,9 @@ export class ConversationsController {
     @Query('current') page: string,
     @Query('pageSize') limit: string,
     @Query() qs: string,
+    @User() user: IUser,
   ) {
-    return this.conversationsService.findAll(+page, +limit, qs);
+    return this.conversationsService.findAll(+page, +limit, qs, user);
   }
 
   @Get('my-conversations')
@@ -37,8 +38,8 @@ export class ConversationsController {
   @Get(':id')
   @SkipCheckPermission()
   @ResponseMessage('Get conversation by id')
-  findOne(@Param('id') id: string) {
-    return this.conversationsService.findOne(id);
+  findOne(@Param('id') id: string, @User() user: IUser) {
+    return this.conversationsService.findOne(id, user);
   }
 
   @Patch(':id')

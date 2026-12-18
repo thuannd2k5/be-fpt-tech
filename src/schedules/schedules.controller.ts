@@ -24,9 +24,10 @@ export class SchedulesController {
     findAll(
         @Query('current') page: string,
         @Query('pageSize') limit: string,
-        @Query() qs: string
+        @Query() qs: string,
+        @User() user: IUser,
     ) {
-        return this.schedulesService.findAll(+page, +limit, qs);
+        return this.schedulesService.findAll(+page, +limit, qs, user);
     }
 
     // Manager/Admin tìm giáo viên rảnh theo giờ
@@ -34,12 +35,27 @@ export class SchedulesController {
     @SkipCheckPermission()
     @ResponseMessage('Get available teachers by time slot')
     findAvailable(
-        @Query('day') day?: string,
-        @Query('start') start?: string,
-        @Query('end') end?: string,
-        @Query('subject') subject?: string
+        @Query('day') day: string,
+        @Query('start') start: string,
+        @Query('end') end: string,
+        @Query('subject') subject: string,
+        @User() user: IUser,
     ) {
-        return this.schedulesService.findAvailableTeachers(day, start, end, subject);
+        return this.schedulesService.findAvailableTeachers(user, day, start, end, subject);
+    }
+
+    @Get('teacher-options')
+    @SkipCheckPermission()
+    teacherOptions(
+        @Query('days') days: string,
+        @Query('start') start: string,
+        @Query('end') end: string,
+        @Query('from') from: string,
+        @Query('to') to: string,
+        @Query('exclude') exclude: string,
+        @User() user: IUser,
+    ) {
+        return this.schedulesService.teacherOptions(user, (days || '').split(',').filter(Boolean), start, end, from, to, exclude);
     }
 
     // Giáo viên xem lịch của mình
@@ -62,8 +78,8 @@ export class SchedulesController {
     @Patch(':id')
     @SkipCheckPermission()
     @ResponseMessage('Update schedule slot')
-    update(@Body() updateScheduleDto: UpdateScheduleDto, @User() user: IUser) {
-        return this.schedulesService.update(updateScheduleDto, user);
+    update(@Param('id') id: string, @Body() updateScheduleDto: UpdateScheduleDto, @User() user: IUser) {
+        return this.schedulesService.update({ ...updateScheduleDto, _id: id }, user);
     }
 
     // Giáo viên xóa slot của mình

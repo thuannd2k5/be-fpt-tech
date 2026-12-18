@@ -20,5 +20,6 @@ import { Course, CourseSchema } from '../courses/schemas/course.schema';
   ])],
   controllers: [EnrollmentsController],
   providers: [EnrollmentsService],
+  exports: [EnrollmentsService],
 })
 export class EnrollmentsModule { }

@@ -11,6 +11,8 @@ import {
 import { PaymentsService } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { CreatePaymentRequestDto } from './dto/create-payment-request.dto';
+import { RecordRefundDto } from './dto/record-refund.dto';
+import { RefundsService } from './refunds.service';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 import {
   ResponseMessage,
@@ -21,7 +23,25 @@ import { IUser } from '../users/user.interface';
 
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly paymentsService: PaymentsService) {}
+  constructor(private readonly paymentsService: PaymentsService, private readonly refunds: RefundsService) {}
+
+  @Post('refunds')
+  @SkipCheckPermission()
+  recordRefund(@Body() input: RecordRefundDto, @User() user: IUser) {
+    return this.refunds.record(input, user);
+  }
+
+  @Get('refunds')
+  @SkipCheckPermission()
+  listRefunds(@Query('current') current: string, @User() user: IUser) {
+    return this.refunds.listStaff(+current, user);
+  }
+
+  @Get('refunds/me')
+  @SkipCheckPermission()
+  listMyRefunds(@Query('current') current: string, @User() user: IUser) {
+    return this.refunds.listMine(+current, user);
+  }
 
   @Post('request')
   @SkipCheckPermission()

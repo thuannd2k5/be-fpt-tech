@@ -8,19 +8,21 @@ import mongoose from 'mongoose';
 import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
 import { ADMIN_ROLE } from '../databases/sample';
+import { isAdmin, requireScope } from '../users/role-scope';
 
 @Injectable()
 export class RolesService {
   constructor(@InjectModel(Role.name) private roleModel: SoftDeleteModel<RoleDocument>) { }
 
   async create(createRoleDto: CreateRoleDto, user: IUser) {
-    const { name } = createRoleDto;
+    requireScope(isAdmin(user));
+    const { name, description, permissions, isActive } = createRoleDto;
     const isExist = await this.roleModel.findOne({ name });
     if (isExist) {
       throw new BadRequestException(`Name ${name} đã tồn tại , vui lòng nhập name khác`)
     }
     const role = await this.roleModel.create({
-      ...createRoleDto,
+      name, description, permissions, isActive,
       createdBy: {
         _id: user._id,
         email: user.email
@@ -74,11 +76,13 @@ export class RolesService {
   }
 
   async update(id: string, updateRoleDto: UpdateRoleDto, user: IUser) {
+    requireScope(isAdmin(user));
     if (!mongoose.Types.ObjectId.isValid(id)) {
       throw new BadRequestException("Role này khong duoc tim thay")
     }
+    const { name, description, permissions, isActive } = updateRoleDto;
     return await this.roleModel.updateOne({ _id: id }, {
-      ...updateRoleDto,
+      name, description, permissions, isActive,
       updatedBy: {
         _id: user._id,
         email: user.email
@@ -87,6 +91,7 @@ export class RolesService {
   }
 
   async remove(id: string, user: IUser) {
+    requireScope(isAdmin(user));
     if (!mongoose.Types.ObjectId.isValid(id)) {
       throw new BadRequestException("Role này khong duoc tim thay")
     }

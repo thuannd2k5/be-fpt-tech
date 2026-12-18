@@ -5,7 +5,6 @@ import { Public, ResponseMessage, User } from "../decorator/customize";
 import { RegisterUserDto } from "../users/dto/create-user.dto";
 import { Request, Response } from "express";
 import { IUser } from "../users/user.interface";
-import { RolesService } from "../roles/roles.service";
 import { RequestPasswordResetDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { PasswordResetService } from './password-reset.service';
 
@@ -14,7 +13,6 @@ import { PasswordResetService } from './password-reset.service';
 export class AuthController {
     constructor(
         private authService: AuthService,
-        private roleService: RolesService,
         private passwordReset: PasswordResetService,
     ) { }
 
@@ -53,9 +51,7 @@ export class AuthController {
 
     @Get('/account')
     @ResponseMessage('Get user account information')
-    async handleGetAccount(@User() user: IUser) {
-        const temp = await this.roleService.findOne(user.role._id) as any;
-        user.permissions = temp.permissions;
+    handleGetAccount(@User() user: IUser) {
         return { user };
     }
 

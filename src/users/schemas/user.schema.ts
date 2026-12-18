@@ -9,7 +9,7 @@ export class User {
     @Prop({ required: true })
     name: string;
 
-    @Prop({ required: true })
+    @Prop({ required: true, select: false })
     password: string;
 
     @Prop()
@@ -45,7 +45,7 @@ export class User {
     @Prop({ default: 'ACTIVE' })
     status: string;
 
-    @Prop()
+    @Prop({ select: false })
     refreshToken: string;
 
     @Prop({ default: 0 })
@@ -80,3 +80,13 @@ export class User {
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.set('toJSON', {
+    transform: (_document, result) => {
+        delete result.password;
+        delete result.refreshToken;
+        delete result.passwordResetHash;
+        delete result.passwordResetExpiresAt;
+        delete result.passwordResetRequestedAt;
+        return result;
+    },
+});

@@ -23,15 +23,16 @@ export class MessagesController {
     @Query('current') page: string,
     @Query('pageSize') limit: string,
     @Query() qs: string,
+    @User() user: IUser,
   ) {
-    return this.messagesService.findAll(+page, +limit, qs);
+    return this.messagesService.findAll(+page, +limit, qs, user);
   }
 
   @Get(':id')
   @SkipCheckPermission()
   @ResponseMessage('Get message by id')
-  findOne(@Param('id') id: string) {
-    return this.messagesService.findOne(id);
+  findOne(@Param('id') id: string, @User() user: IUser) {
+    return this.messagesService.findOne(id, user);
   }
 
   @Patch(':id')
