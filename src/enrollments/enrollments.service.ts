@@ -9,6 +9,7 @@ import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
 import { Classroom, ClassroomDocument } from '../classrooms/schemas/classroom.schema';
 import { Invoice, InvoiceDocument } from '../invoices/schemas/invoice.schema';
+import { getDefaultInvoiceDueDate } from '../invoices/utils/invoice-date.util';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { STUDENT_ROLE, USER_ROLE } from '../databases/sample';
@@ -107,6 +108,7 @@ export class EnrollmentsService {
       final_amount: coursePrice,
       discount_amount: 0,
       status: 'UNPAID',
+      due_date: getDefaultInvoiceDueDate(),
       createdBy: { _id: user._id, email: user.email },
     });
     return enrollment;

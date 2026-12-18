@@ -8,6 +8,7 @@ import mongoose from 'mongoose';
 import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
 import { Enrollment, EnrollmentDocument } from '../enrollments/schemas/enrollment.schema';
+import { getDefaultInvoiceDueDate } from './utils/invoice-date.util';
 
 @Injectable()
 export class InvoicesService {
@@ -35,13 +36,18 @@ export class InvoicesService {
           final_amount: amount,
           discount_amount: 0,
           status: 'UNPAID',
+          due_date: getDefaultInvoiceDueDate(),
         };
       });
     if (missingInvoices.length) await this.invoiceModel.insertMany(missingInvoices);
   }
 
   async create(createInvoiceDto: CreateInvoiceDto, user: IUser) {
-    return await this.invoiceModel.create({ ...createInvoiceDto, createdBy: { _id: user._id, email: user.email } });
+    return await this.invoiceModel.create({
+      ...createInvoiceDto,
+      due_date: createInvoiceDto.due_date ?? getDefaultInvoiceDueDate(),
+      createdBy: { _id: user._id, email: user.email },
+    });
   }
 
   async findAll(currentPage: number, limit: number, qs: string) {
