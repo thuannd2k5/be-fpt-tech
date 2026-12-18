@@ -48,6 +48,18 @@ export class User {
     @Prop()
     refreshToken: string;
 
+    @Prop({ default: 0 })
+    sessionVersion: number;
+
+    @Prop({ select: false })
+    passwordResetHash?: string;
+
+    @Prop({ select: false })
+    passwordResetExpiresAt?: Date;
+
+    @Prop({ select: false })
+    passwordResetRequestedAt?: Date;
+
     @Prop({ type: Object })
     createdBy: {
         _id: mongoose.Schema.Types.ObjectId,

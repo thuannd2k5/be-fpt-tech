@@ -8,6 +8,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { JwtStrategy } from './passport/jwt.strategy';
 import { AuthController } from './auth.controller';
 import { RolesModule } from '../roles/roles.module';
+import { PasswordResetService } from './password-reset.service';
 
 @Module({
   controllers: [AuthController],
@@ -27,7 +28,7 @@ import { RolesModule } from '../roles/roles.module';
     }),
 
   ],
-  providers: [AuthService, LocalStrategy, JwtStrategy],
+  providers: [AuthService, LocalStrategy, JwtStrategy, PasswordResetService],
   exports: [AuthService],
 })
 export class AuthModule { }

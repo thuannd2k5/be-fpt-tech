@@ -36,17 +36,20 @@ export class AuthService {
 
     async login(user: IUser, response: Response) {
         const { _id, name, email, role, permissions } = user;
+        const sessionVersion = user.sessionVersion ?? 0;
         const payload = {
             sub: "token login",
             iss: "from server",
             _id,
             name,
             email,
-            role
+            role,
+            sessionVersion,
         };
         const refresh_token = this.createRefreshToken(payload);
         //update refresh token to user
-        await this.usersService.updateUserToken(refresh_token, _id);
+        const stored = await this.usersService.updateUserToken(refresh_token, _id, sessionVersion);
+        if (!stored.matchedCount) throw new BadRequestException('Vui lòng đăng nhập lại.');
 
         //set refresh token to cookie
         response.cookie('refresh_token', refresh_token, {
@@ -88,17 +91,20 @@ export class AuthService {
             let user = await this.usersService.findUserByToken(refreshToken);
             if (user && user.status?.toUpperCase() !== 'INACTIVE') {
                 const { _id, name, email, role } = user;
+                const sessionVersion = user.sessionVersion ?? 0;
                 const payload = {
                     sub: "token refresh",
                     iss: "from server",
                     _id,
                     name,
                     email,
-                    role
+                    role,
+                    sessionVersion,
                 };
                 const refresh_token = this.createRefreshToken(payload);
                 //update refresh token to user
-                await this.usersService.updateUserToken(refresh_token, _id.toString());
+                const stored = await this.usersService.updateUserToken(refresh_token, _id.toString(), sessionVersion);
+                if (!stored.matchedCount) throw new BadRequestException('Vui lòng đăng nhập lại.');
 
                 //fetch user role
                 const userRole = user.role as unknown as { _id: string, name: string };

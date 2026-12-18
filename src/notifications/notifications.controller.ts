@@ -2,7 +2,7 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestj
 import { NotificationsService } from './notifications.service';
 import { CreateNotificationDto } from './dto/create-notification.dto';
 import { UpdateNotificationDto } from './dto/update-notification.dto';
-import { ResponseMessage, User } from '../decorator/customize';
+import { ResponseMessage, SkipCheckPermission, User } from '../decorator/customize';
 import { IUser } from '../users/user.interface';
 
 @Controller('notifications')
@@ -23,6 +23,18 @@ export class NotificationsController {
     @Query() qs: string,
   ) {
     return this.notificationsService.findAll(+page, +limit, qs);
+  }
+
+  @Get('me')
+  @SkipCheckPermission()
+  findMine(@Query('current') page: string, @User() user: IUser) {
+    return this.notificationsService.findMine(+page, user);
+  }
+
+  @Patch('me/:id/read')
+  @SkipCheckPermission()
+  markRead(@Param('id') id: string, @User() user: IUser) {
+    return this.notificationsService.markRead(id, user);
   }
 
   @Get(':id')

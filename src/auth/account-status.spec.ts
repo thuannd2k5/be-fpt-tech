@@ -88,4 +88,18 @@ describe('account deactivation', () => {
     ).resolves.toBeNull();
     expect(findRole).not.toHaveBeenCalled();
   });
+
+  it('does not accept existing access tokens after password reset increments the account version', async () => {
+    const usersService = {
+      findOne: jest.fn().mockResolvedValue({ _id: 'user-id', status: 'ACTIVE', sessionVersion: 1 }),
+    } as unknown as UsersService;
+    const findRole = jest.fn();
+    const jwtStrategy = new JwtStrategy(
+      { get: jest.fn().mockReturnValue('secret') } as unknown as ConfigService,
+      { findOne: findRole } as unknown as RolesService,
+      usersService,
+    );
+    await expect(jwtStrategy.validate({ _id: 'user-id' } as IUser)).resolves.toBeNull();
+    expect(findRole).not.toHaveBeenCalled();
+  });
 });

@@ -8,6 +8,8 @@ import { Classroom, ClassroomDocument } from '../classrooms/schemas/classroom.sc
 import { CreateRoomDto } from './dto/create-room.dto';
 import { UpdateRoomDto } from './dto/update-room.dto';
 import { IUser } from '../users/user.interface';
+import { dateValue, listSessions, todayInVietnam, weekdayOfDate } from '../academic/academic-schedule';
+import { ClassSession, ClassSessionDocument } from '../academic/class-session.schema';
 
 export interface RoomTimeSlot {
   _id: string;
@@ -64,6 +66,7 @@ export class RoomsService {
   constructor(
     @InjectModel(Room.name) private roomModel: SoftDeleteModel<RoomDocument>,
     @InjectModel(Classroom.name) private classroomModel: SoftDeleteModel<ClassroomDocument>,
+    @InjectModel(ClassSession.name) private sessionModel: SoftDeleteModel<ClassSessionDocument>,
   ) {}
 
   async create(createRoomDto: CreateRoomDto, user?: IUser): Promise<Room> {
@@ -151,10 +154,26 @@ export class RoomsService {
       end_date: endDate?.trim(),
     };
     const hasSlot = Boolean(targetWindow.start_time && targetWindow.end_time);
+    const onDate = startDate && startDate === endDate && Number.isFinite(dateValue(startDate)) ? startDate : undefined;
+    const overrides = await this.sessionModel.find({
+      class_id: { $in: activeClasses.map(item => item._id) },
+      schedule_changed: true,
+      ...(startDate && endDate ? {
+        $or: [{ date: { $gte: startDate, $lte: endDate } }, { original_date: { $gte: startDate, $lte: endDate } }],
+      } : { date: { $gte: todayInVietnam() } }),
+    }).lean().exec();
+    const classNames = new Map(activeClasses.map(item => [String(item._id), item.class_name]));
+    const sessionSlots = onDate ? activeClasses.flatMap(item =>
+      item.start_date && item.end_date && item.days_of_week?.length
+        ? listSessions(item, onDate, onDate, overrides.filter(session => String(session.class_id) === String(item._id)))
+            .filter(session => !session.cancelled).map(session => ({ ...session, class_id: item._id }))
+        : overrides.filter(session => String(session.class_id) === String(item._id) && session.date === onDate && !session.cancelled),
+    ) : overrides.filter(session => !session.cancelled);
 
     return rooms.map((room) => {
-      const busySlots: RoomTimeSlot[] = activeClasses
-        .filter((cls) => cls.room?.trim() === room.name?.trim())
+      const recurringSlots: RoomTimeSlot[] = activeClasses
+        .filter((cls) => cls.room?.trim() === room.name?.trim() &&
+          (!onDate || !cls.start_date || !cls.end_date || !cls.days_of_week?.length))
         .map((cls) => ({
           _id: String(cls._id),
           class_name: cls.class_name || '',
@@ -164,6 +183,15 @@ export class RoomsService {
           start_date: cls.start_date || '',
           end_date: cls.end_date || '',
         }));
+      const busySlots = recurringSlots.concat(sessionSlots.filter(session => session.room === room.name).map(session => ({
+        _id: String(session.class_id),
+        class_name: classNames.get(String(session.class_id)) || '',
+        start_time: session.start_time,
+        end_time: session.end_time,
+        days_of_week: [weekdayOfDate(session.date)],
+        start_date: session.date,
+        end_date: session.date,
+      })));
 
       const conflicts = hasSlot
         ? busySlots.filter((slot) => hasScheduleOverlap(slot, targetWindow))

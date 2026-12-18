@@ -12,6 +12,9 @@ import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { USER_ROLE } from '../databases/sample';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 
+const resetEmail = (email: string) =>
+  new RegExp('^' + email.trim().replace(/[$.*+?^{}()|[\]\\]/g, '\\$&') + '$', 'i');
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -130,6 +133,41 @@ export class UsersService {
     return result;
   }
 
+  async preparePasswordReset(email: string, hash: string, requestedAt: Date, expiresAt: Date) {
+    return this.userModel.findOneAndUpdate(
+      {
+        email: resetEmail(email),
+        status: { $not: /^INACTIVE$/i },
+        $or: [
+          { passwordResetRequestedAt: { $exists: false } },
+          { passwordResetRequestedAt: { $lte: new Date(requestedAt.getTime() - 60_000) } },
+        ],
+      },
+      { $set: { passwordResetHash: hash, passwordResetExpiresAt: expiresAt, passwordResetRequestedAt: requestedAt } },
+    ).select('email').lean().exec();
+  }
+
+  async consumePasswordReset(email: string, hash: string, password: string) {
+    const filter = {
+      email: resetEmail(email),
+      status: { $not: /^INACTIVE$/i },
+      passwordResetHash: hash,
+      passwordResetExpiresAt: { $gt: new Date() },
+    };
+    const user = await this.userModel.findOne(filter).select('_id').lean().exec();
+    if (!user) return false;
+    const passwordHash = await this.hashPassword(password);
+    const result = await this.userModel.updateOne(
+      { ...filter, _id: user._id, passwordResetExpiresAt: { $gt: new Date() } },
+      {
+        $set: { password: passwordHash, refreshToken: '' },
+        $unset: { passwordResetHash: 1, passwordResetExpiresAt: 1 },
+        $inc: { sessionVersion: 1 },
+      },
+    ).exec();
+    return result.modifiedCount === 1;
+  }
+
   async update(id: string, updateUserDto: UpdateUserDto, user: IUser) {
     if (!mongoose.Types.ObjectId.isValid(id))
       return 'not found user'
@@ -167,7 +205,12 @@ export class UsersService {
       updateData.password = await this.hashPassword(newPassword);
     }
 
-    await this.userModel.updateOne({ _id: user._id }, updateData).exec();
+    await this.userModel.updateOne(
+      { _id: user._id },
+      newPassword
+        ? { $set: updateData, $unset: { passwordResetHash: 1, passwordResetExpiresAt: 1 } }
+        : updateData,
+    ).exec();
     return this.findOne(user._id);
   }
 
@@ -191,8 +234,11 @@ export class UsersService {
     return await this.userModel.delete({ _id: id });
   }
 
-  updateUserToken = async (refreshToken: string, id: string) => {
-    return await this.userModel.updateOne({ _id: id }, { refreshToken });
+  updateUserToken = async (refreshToken: string, id: string, expectedVersion?: number) => {
+    const filter = expectedVersion === undefined
+      ? { _id: id }
+      : { _id: id, sessionVersion: expectedVersion === 0 ? { $in: [0, null] } : expectedVersion };
+    return await this.userModel.updateOne(filter, { refreshToken });
   }
 
   findUserByToken = async (refreshToken: string) => {

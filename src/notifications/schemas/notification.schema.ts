@@ -47,3 +47,4 @@ export class Notification {
 }
 
 export const NotificationSchema = SchemaFactory.createForClass(Notification);
+NotificationSchema.index({ receiver_id: 1, createdAt: -1, _id: -1 });

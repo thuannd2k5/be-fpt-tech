@@ -25,7 +25,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         if (
             !currentUser ||
             typeof currentUser === 'string' ||
-            currentUser.status?.toUpperCase() === 'INACTIVE'
+            currentUser.status?.toUpperCase() === 'INACTIVE' ||
+            (currentUser.sessionVersion ?? 0) !== (payload.sessionVersion ?? 0)
         ) return null;
         const { _id, name, email, role } = currentUser;
 

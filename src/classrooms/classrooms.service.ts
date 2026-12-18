@@ -11,6 +11,8 @@ import { Enrollment, EnrollmentDocument } from '../enrollments/schemas/enrollmen
 import { Course, CourseDocument } from '../courses/schemas/course.schema';
 import { Room, RoomDocument } from '../rooms/schemas/room.schema';
 import { hasScheduleOverlap } from '../rooms/rooms.service';
+import { listSessions, weekdayOfDate } from '../academic/academic-schedule';
+import { ClassSession, ClassSessionDocument } from '../academic/class-session.schema';
 
 @Injectable()
 export class ClassroomsService {
@@ -19,6 +21,7 @@ export class ClassroomsService {
     @InjectModel(Enrollment.name) private enrollmentModel: SoftDeleteModel<EnrollmentDocument>,
     @InjectModel(Course.name) private courseModel: SoftDeleteModel<CourseDocument>,
     @InjectModel(Room.name) private roomModel: SoftDeleteModel<RoomDocument>,
+    @InjectModel(ClassSession.name) private sessionModel: SoftDeleteModel<ClassSessionDocument>,
   ) { }
 
   private async ensureRoomFreeInSlot(
@@ -57,24 +60,54 @@ export class ClassroomsService {
 
     const candidates = await this.classroomModel
       .find(conflictFilter)
-      .select('class_name start_time end_time days_of_week start_date end_date')
+      .select('class_name room status start_time end_time days_of_week start_date end_date')
       .lean()
       .exec();
 
-    const conflict = candidates.find((candidate) =>
-      hasScheduleOverlap(candidate, {
+    const onDate = startDate && startDate === endDate && weekdayOfDate(startDate) ? startDate : undefined;
+    const overrides = onDate && candidates.length ? await this.sessionModel.find({
+      class_id: { $in: candidates.map(candidate => candidate._id) },
+      schedule_changed: true,
+      $or: [{ original_date: onDate }, { date: onDate }],
+    }).lean().exec() : [];
+    const conflict = candidates.find(candidate => {
+      if (onDate && candidate.start_date && candidate.end_date && candidate.days_of_week?.length) {
+        return listSessions(candidate, onDate, onDate, overrides.filter(session =>
+          String(session.class_id) === String(candidate._id),
+        )).some(session => !session.cancelled && session.room === trimmed &&
+          session.start_time < end && session.end_time > start);
+      }
+      return hasScheduleOverlap(candidate, {
         start_time: start,
         end_time: end,
         days_of_week: daysOfWeek,
         start_date: startDate,
         end_date: endDate,
-      }),
-    );
+      });
+    });
 
     if (conflict) {
       throw new BadRequestException(
         `Phòng "${trimmed}" đã có lớp "${conflict.class_name}" học từ ${conflict.start_time} đến ${conflict.end_time}.`,
       );
+    }
+
+    const sessions = await this.sessionModel.find({
+      room: trimmed,
+      cancelled: false,
+      schedule_changed: true,
+      start_time: { $lt: end },
+      end_time: { $gt: start },
+      ...(startDate && endDate ? { date: { $gte: startDate, $lte: endDate } } : {}),
+      ...(excludeClassId ? { class_id: { $ne: excludeClassId } } : {}),
+    }).select('class_id date').lean().exec();
+    const conflictingIds = sessions.filter(session => !daysOfWeek?.length ||
+      daysOfWeek.some(day => day.trim().toLowerCase() === weekdayOfDate(session.date)))
+      .map(session => session.class_id);
+    if (conflictingIds.length && await this.classroomModel.exists({
+      _id: { $in: conflictingIds }, status: { $in: ['OPEN', 'FULL'] },
+    }).exec()) {
+      throw new BadRequestException(`Phòng "${trimmed}" đã được đặt cho một buổi học đổi lịch.`);
     }
   }
 

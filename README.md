@@ -57,6 +57,18 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Đặt lại mật khẩu trên mobile
+
+Cấu hình `RESEND_API_KEY` và `PASSWORD_RESET_FROM_EMAIL` trên backend. Địa chỉ gửi cần thuộc tên miền đã xác minh trong Resend. Mobile gọi `POST /api/v1/auth/forgot-password` để yêu cầu mã qua email và `POST /api/v1/auth/reset-password` để đổi mật khẩu. Mã có hiệu lực 15 phút, dùng một lần. Đổi mật khẩu qua luồng này thu hồi phiên đăng nhập cũ.
+
+## Lịch học, kết quả và thông báo trên mobile
+
+`GET /api/v1/academic/my-schedule` và `GET /api/v1/academic/classes/:id` nhận `from` và `to` theo định dạng `YYYY-MM-DD`, tối đa 62 ngày mỗi yêu cầu. Lịch định kỳ lấy từ thứ học và khoảng ngày lớp theo múi giờ Việt Nam. Buổi đã đổi lịch hoặc đã điểm danh được lưu vào MongoDB theo ngày gốc. Lớp cũ chỉ có giờ học cần được cập nhật thứ và ngày bắt đầu, kết thúc.
+
+Học viên xem lịch của lớp đã ghi danh và thanh toán đầy đủ, cùng điểm của chính mình sau khi giảng viên công bố. Giảng viên chỉ cập nhật lớp mình phụ trách. API cập nhật buổi học, điểm danh và điểm kiểm tra phiên bản dữ liệu để từ chối ghi đè thay đổi mới hơn.
+
+`GET /api/v1/notifications/me` trả thông báo phân trang của tài khoản hiện tại. `PATCH /api/v1/notifications/me/:id/read` đánh dấu đã đọc trên thông báo thuộc tài khoản đó.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
