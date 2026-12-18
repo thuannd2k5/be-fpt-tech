@@ -21,6 +21,9 @@ export class Invoice {
   @Prop({ default: 0 })
   paid_amount: number;
 
+  @Prop({ type: Date })
+  due_date: Date;
+
   @Prop()
   status: string;
 

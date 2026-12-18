@@ -23,5 +23,9 @@ export class CreateInvoiceDto {
 
     @IsOptional()
     @IsDateString()
+    due_date?: Date;
+
+    @IsOptional()
+    @IsDateString()
     create_at?: Date;
 }
