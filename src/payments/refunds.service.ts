@@ -48,18 +48,19 @@ export class RefundsService {
       }
       const paid = invoice.paid_amount ?? (status === 'PAID' ? Number(invoice.final_amount ?? invoice.amount) : 0);
       const remaining = refundedBalance(paid, input.amount);
+      const stillPaid = remaining >= Number(invoice.final_amount ?? invoice.amount);
       const enrollment = await this.enrollments.findById(invoice.enrollment_id).session(session).lean().exec();
       if (!enrollment) throw new NotFoundException('Không tìm thấy ghi danh của hóa đơn.');
       const metadata = { _id: user._id, email: user.email };
       await this.invoices.updateOne(
         { _id: invoice._id },
-        { $set: { paid_amount: remaining, status: remaining ? 'PARTIAL' : 'UNPAID', updatedBy: metadata } },
+        { $set: { paid_amount: remaining, status: stillPaid ? 'PAID' : remaining ? 'PARTIAL' : 'UNPAID', updatedBy: metadata } },
         { session },
       ).exec();
       if (![EnrollmentStatus.CANCELLED, EnrollmentStatus.COMPLETED].includes(enrollment.status)) {
         await this.enrollments.updateOne(
           { _id: enrollment._id },
-          { $set: { status: remaining ? EnrollmentStatus.PARTIAL : EnrollmentStatus.WAITING_PAYMENT, updatedBy: metadata } },
+          { $set: { status: stillPaid ? EnrollmentStatus.STUDYING : remaining ? EnrollmentStatus.PARTIAL : EnrollmentStatus.WAITING_PAYMENT, updatedBy: metadata } },
           { session },
         ).exec();
       }

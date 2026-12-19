@@ -8,7 +8,7 @@ Phạm vi gồm backend NestJS và app Expo. Mỗi chức năng được kiểm 
 - [x] **2. AI tư vấn chọn lớp.** Dùng Gemini ở backend để đọc chủ đề, ngày, giờ và ngân sách. Kiểm tra dữ liệu AI, lọc trên khóa học và lớp thật, hiển thị phí và số chỗ. Có bộ lọc tay khi Gemini hết hạn mức hoặc chưa cấu hình. Nối kết quả với yêu cầu tư vấn và danh sách chờ.
 
 Đặt `GEMINI_API_KEY` trong biến môi trường của backend để dùng AI. `GEMINI_MODEL` là tùy chọn, mặc định `gemini-2.5-flash-lite`. Bài kiểm thử tích hợp dùng phản hồi Gemini mô phỏng.
-- [ ] **3. Xin chuyển lớp.** Học viên chọn lớp cùng khóa và gửi yêu cầu. Quản lý duyệt sau khi kiểm tra lịch, sĩ số, hóa đơn và lớp đang học. Kế toán kiểm tra chênh lệch trước khi xác nhận nếu cần. Kiểm tra chuyển trùng, lớp hết chỗ và lịch sử học phí.
+- [x] **3. Xin chuyển lớp.** Học viên chọn lớp cùng khóa và gửi yêu cầu. Quản lý duyệt sau khi kiểm tra lịch định kỳ, sĩ số, hóa đơn và lớp đang học. Kế toán xác nhận khi học phí thay đổi. Giữ mã hóa đơn, phiếu thu và điểm đã lưu khi chuyển. Nếu phát sinh khoản thu thừa, kế toán xử lý qua luồng hoàn tiền.
 
 ## Vận hành lớp
 
