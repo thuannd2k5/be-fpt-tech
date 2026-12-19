@@ -18,6 +18,6 @@ Phạm vi gồm backend NestJS và app Expo. Mỗi chức năng được kiểm 
 
 ## Giảng dạy và học tập
 
-- [ ] **7. AI tạo câu hỏi từ bài giảng.** Giảng viên nhập nội dung bài giảng, tạo câu hỏi trắc nghiệm có chủ đề, đáp án và trích đoạn nguồn. Giảng viên chỉnh sửa và công bố. Học viên làm bài, backend chấm điểm và tổng hợp câu sai theo lớp.
+- [x] **7. AI tạo câu hỏi từ bài giảng.** Giảng viên dán nội dung bài giảng để tạo bộ trắc nghiệm có chủ đề, đáp án, lời giải và trích đoạn nguyên văn. Có soạn thủ công, lưu nháp và công bố. Backend giữ kín đáp án đến khi nộp, chấm điểm và thống kê số lượt sai theo câu.
 - [ ] **8. Hồ sơ năng lực có minh chứng.** Giảng viên ghi nhận kỹ năng và minh chứng cho học viên trong lớp. Học viên xem hồ sơ cá nhân và chủ động bật hoặc thu hồi liên kết chia sẻ. Kiểm tra quyền truy cập và giới hạn dữ liệu chia sẻ.
 - [ ] **9. AI lập kế hoạch ôn tập.** Dùng kết quả theo chủ đề và nhận xét đã công bố để đề xuất bài ôn theo tuần. Học viên xem căn cứ và đánh dấu tiến độ. Kiểm tra trường hợp dữ liệu ít và trường hợp Gemini tạm thời không dùng được.

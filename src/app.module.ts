@@ -28,6 +28,7 @@ import { CourseAdviceModule } from './course-advice/course-advice.module';
 import { ClassTransfersModule } from './class-transfers/class-transfers.module';
 import { LearnerSupportModule } from './learner-support/learner-support.module';
 import { PoliciesModule } from './policies/policies.module';
+import { QuizzesModule } from './quizzes/quizzes.module';
 import MongooseDelete from 'mongoose-delete';
 
 @Module({
@@ -73,6 +74,7 @@ import MongooseDelete from 'mongoose-delete';
     ClassTransfersModule,
     LearnerSupportModule,
     PoliciesModule,
+    QuizzesModule,
   ],
   controllers: [AppController],
   providers: [AppService,
