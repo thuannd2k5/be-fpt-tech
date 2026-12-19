@@ -24,6 +24,14 @@ export class AcademicController {
     return this.academic.changeSession(id, date, data, user);
   }
 
+  @Get('classes/:id/sessions/:date/makeup-options')
+  makeupOptions(
+    @Param('id') id: string, @Param('date') date: string,
+    @Query() range: ScheduleRangeDto, @User() user: IUser,
+  ) {
+    return this.academic.makeupOptions(id, date, range, user);
+  }
+
   @Patch('classes/:id/sessions/:date/attendance')
   saveAttendance(
     @Param('id') id: string,

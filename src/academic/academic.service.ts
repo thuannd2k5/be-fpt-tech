@@ -9,9 +9,10 @@ import { Invoice, InvoiceDocument } from '../invoices/schemas/invoice.schema';
 import { Room, RoomDocument } from '../rooms/schemas/room.schema';
 import { IUser } from '../users/user.interface';
 import { ChangeSessionDto, SaveAttendanceDto, SaveGradeDto, ScheduleRangeDto } from './academic.dto';
-import { dateValue, listSessions, recurringSession, SessionSlot, todayInVietnam, validateRange } from './academic-schedule';
+import { dateValue, listSessions, recurringSession, SessionSlot, todayInVietnam, validateRange, weekdayOfDate } from './academic-schedule';
 import { ClassSession, ClassSessionDocument } from './class-session.schema';
 import { EnrollmentGrade, EnrollmentGradeDocument } from './enrollment-grade.schema';
+import { Schedule, ScheduleDocument, ScheduleStatus } from '../schedules/schemas/schedule.schema';
 
 const participatingStatuses = [EnrollmentStatus.STUDYING, EnrollmentStatus.COMPLETED];
 const sameId = (first: unknown, second: unknown) => String(first) === String(second);
@@ -26,6 +27,9 @@ const publicSlot = ({ original_date, date, start_time, end_time, room, cancelled
   ({ original_date, date, start_time, end_time, room, cancelled, note, revision });
 const publicGrade = ({ enrollment_id, midterm, final, note, published, revision }: EnrollmentGrade) =>
   ({ enrollment_id, midterm, final, note, published, revision });
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const asTime = (time: number) => `${String(Math.floor(time / 60)).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`;
+const overlaps = (slot: { start_time: string; end_time: string }, start: string, end: string) => slot.start_time < end && slot.end_time > start;
 
 @Injectable()
 export class AcademicService {
@@ -36,6 +40,7 @@ export class AcademicService {
     @InjectModel(Room.name) private readonly rooms: Model<RoomDocument>,
     @InjectModel(ClassSession.name) private readonly sessions: Model<ClassSessionDocument>,
     @InjectModel(EnrollmentGrade.name) private readonly grades: Model<EnrollmentGradeDocument>,
+    @InjectModel(Schedule.name) private readonly availability: Model<ScheduleDocument>,
   ) {}
 
   private async getClass(id: string) {
@@ -158,6 +163,15 @@ export class AcademicService {
   private async ensureSlotAvailable(classroom: Classroom & { _id: Types.ObjectId }, slot: SessionSlot) {
     const room = await this.rooms.exists({ name: slot.room, isAvailable: { $ne: false } }).exec();
     if (!room) throw new BadRequestException('Vui lòng chọn phòng đang hoạt động.');
+    const day = weekdayOfDate(slot.date);
+    const busy = await this.availability.exists({
+      teacher_id: classroom.teacher_id,
+      day_of_week: day[0].toUpperCase() + day.slice(1),
+      status: ScheduleStatus.BUSY,
+      start_time: { $lt: slot.end_time },
+      end_time: { $gt: slot.start_time },
+    }).exec();
+    if (busy) throw new ConflictException('Giảng viên đã báo bận trong khung giờ này.');
     const [matching, saved] = await Promise.all([
       this.classes.find({
         status: { $in: [ClassroomStatus.OPEN, ClassroomStatus.FULL] },
@@ -182,10 +196,73 @@ export class AcademicService {
     }
   }
 
+  async makeupOptions(id: string, originalDate: string, range: ScheduleRangeDto, user: IUser) {
+    const { classroom, slot, saved } = await this.editableSession(id, originalDate, user, 'schedule');
+    validateRange(range.from, range.to);
+    const days = (dateValue(range.to) - dateValue(range.from)) / 86_400_000;
+    if (days > 14 || range.from < todayInVietnam() || saved?.attendance?.length || (!slot.cancelled && slot.date < todayInVietnam())) {
+      throw new BadRequestException('Chọn tối đa 15 ngày sắp tới cho buổi chưa điểm danh.');
+    }
+    const length = minutes(slot.end_time) - minutes(slot.start_time);
+    if (!Number.isFinite(length) || length <= 0 || length > 14 * 60) throw new BadRequestException('Thời lượng buổi học chưa hợp lệ.');
+
+    const [activeRooms, teacherSlots, classEnrollments, activeClasses] = await Promise.all([
+      this.rooms.find({ isAvailable: { $ne: false } }).select('name').sort({ name: 1 }).lean().exec(),
+      this.availability.find({ teacher_id: classroom.teacher_id }).lean().exec(),
+      this.enrollments.find({ class_id: classroom._id, status: { $in: participatingStatuses } }).select('student_id').lean().exec(),
+      this.classes.find({ status: { $in: [ClassroomStatus.OPEN, ClassroomStatus.FULL] } }).lean().exec(),
+    ]);
+    const otherEnrollments = await this.enrollments.find({
+      student_id: { $in: classEnrollments.map(item => item.student_id) },
+      class_id: { $ne: classroom._id }, status: { $in: participatingStatuses },
+    }).select('class_id student_id').lean().exec();
+    const studentsByClass = new Map<string, string[]>();
+    for (const entry of otherEnrollments) {
+      const key = String(entry.class_id);
+      const students = studentsByClass.get(key) || [];
+      students.push(String(entry.student_id));
+      studentsByClass.set(key, students);
+    }
+    const overrides = await this.getSavedSessions(activeClasses.map(item => item._id), range);
+    const events = new Map<string, { slot: SessionSlot; sameTeacher: boolean; students: string[] }[]>();
+    for (const other of activeClasses) {
+      for (const item of listSessions(other, range.from, range.to, overrides.filter(row => sameId(row.class_id, other._id)))) {
+        if (item.cancelled || (sameId(other._id, classroom._id) && item.original_date === originalDate)) continue;
+        const list = events.get(item.date) || [];
+        list.push({ slot: item, sameTeacher: sameId(other.teacher_id, classroom.teacher_id), students: studentsByClass.get(String(other._id)) || [] });
+        events.set(item.date, list);
+      }
+    }
+
+    const candidates: { date: string; start_time: string; end_time: string; room: string; conflicts: number; teacher_available: boolean }[] = [];
+    for (let time = dateValue(range.from); time <= dateValue(range.to); time += 86_400_000) {
+      const date = new Date(time).toISOString().slice(0, 10);
+      const marked = teacherSlots.filter(item => item.day_of_week.toLowerCase() === weekdayOfDate(date));
+      for (let start = 7 * 60; start + length <= 21 * 60; start += 30) {
+        const start_time = asTime(start);
+        const end_time = asTime(start + length);
+        if (marked.some(item => item.status === ScheduleStatus.BUSY && overlaps(item, start_time, end_time))) continue;
+        const collisions = (events.get(date) || []).filter(item => overlaps(item.slot, start_time, end_time));
+        if (collisions.some(item => item.sameTeacher)) continue;
+        const occupied = new Set(collisions.map(item => item.slot.room));
+        const preferred = activeRooms.find(room => room.name === slot.room && !occupied.has(room.name));
+        const room = preferred || activeRooms.find(room => !occupied.has(room.name));
+        if (!room || (!slot.cancelled && date === slot.date && start_time === slot.start_time && room.name === slot.room)) continue;
+        candidates.push({
+          date, start_time, end_time, room: room.name, conflicts: new Set(collisions.flatMap(item => item.students)).size,
+          teacher_available: marked.some(item => item.status === ScheduleStatus.AVAILABLE && item.start_time <= start_time && item.end_time >= end_time),
+        });
+      }
+    }
+    return candidates.sort((a, b) => a.conflicts - b.conflicts ||
+      Number(b.teacher_available) - Number(a.teacher_available) || a.date.localeCompare(b.date) ||
+      Math.abs(minutes(a.start_time) - minutes(slot.start_time)) - Math.abs(minutes(b.start_time) - minutes(slot.start_time))).slice(0, 8);
+  }
+
   async changeSession(id: string, originalDate: string, change: ChangeSessionDto, user: IUser) {
     const { classroom, slot, saved } = await this.editableSession(id, originalDate, user, 'schedule');
     const today = todayInVietnam();
-    if (slot.date < today || saved?.attendance?.length) {
+    if ((!slot.cancelled && slot.date < today) || saved?.attendance?.length) {
       throw new BadRequestException('Không thể đổi lịch buổi đã qua hoặc đã điểm danh.');
     }
     const next = change.cancelled

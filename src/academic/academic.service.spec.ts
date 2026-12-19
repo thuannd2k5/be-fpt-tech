@@ -7,6 +7,7 @@ import { IUser } from '../users/user.interface';
 import { AcademicService } from './academic.service';
 import { AttendanceStatus, ClassSessionDocument } from './class-session.schema';
 import { EnrollmentGradeDocument } from './enrollment-grade.schema';
+import { ScheduleDocument } from '../schedules/schemas/schedule.schema';
 
 const id = () => new Types.ObjectId();
 const teacherId = id();
@@ -37,6 +38,7 @@ function setup() {
     {} as Model<RoomDocument>,
     sessions as unknown as Model<ClassSessionDocument>,
     grades as unknown as Model<EnrollmentGradeDocument>,
+    {} as Model<ScheduleDocument>,
   );
   return { service, enrollments, invoices, sessions, grades };
 }

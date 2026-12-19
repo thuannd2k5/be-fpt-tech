@@ -8,6 +8,7 @@ import { AcademicController } from './academic.controller';
 import { AcademicService } from './academic.service';
 import { ClassSession, ClassSessionSchema } from './class-session.schema';
 import { EnrollmentGrade, EnrollmentGradeSchema } from './enrollment-grade.schema';
+import { Schedule, ScheduleSchema } from '../schedules/schemas/schedule.schema';
 
 @Module({
   imports: [MongooseModule.forFeature([
@@ -17,6 +18,7 @@ import { EnrollmentGrade, EnrollmentGradeSchema } from './enrollment-grade.schem
     { name: Room.name, schema: RoomSchema },
     { name: ClassSession.name, schema: ClassSessionSchema },
     { name: EnrollmentGrade.name, schema: EnrollmentGradeSchema },
+    { name: Schedule.name, schema: ScheduleSchema },
   ])],
   controllers: [AcademicController],
   providers: [AcademicService],
