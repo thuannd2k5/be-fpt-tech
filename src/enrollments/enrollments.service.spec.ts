@@ -9,6 +9,8 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { Course, CourseDocument } from '../courses/schemas/course.schema';
 import { EnrollmentsService } from './enrollments.service';
+import { Connection } from 'mongoose';
+import { SeatOffersService } from './seat-offers.service';
 
 describe('enrollment registration date', () => {
   const validId = '507f1f77bcf86cd799439011';
@@ -52,6 +54,8 @@ describe('enrollment registration date', () => {
       {} as SoftDeleteModel<UserDocument>,
       {} as SoftDeleteModel<RoleDocument>,
       {} as SoftDeleteModel<CourseDocument>,
+      {} as Connection,
+      {} as SeatOffersService,
     );
     const invokeCreateEnrollment = (
       service as unknown as {

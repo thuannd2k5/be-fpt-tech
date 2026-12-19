@@ -4,10 +4,47 @@ import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { UpdateEnrollmentDto } from './dto/update-enrollment.dto';
 import { ResponseMessage, SkipCheckPermission, User } from '../decorator/customize';
 import { IUser } from '../users/user.interface';
+import { SeatOffersService } from './seat-offers.service';
 
 @Controller('enrollments')
 export class EnrollmentsController {
-  constructor(private readonly enrollmentsService: EnrollmentsService) { }
+  constructor(private readonly enrollmentsService: EnrollmentsService, private readonly seats: SeatOffersService) { }
+
+  @Get('course/:id/seats')
+  @SkipCheckPermission()
+  availability(@Param('id') id: string) {
+    return this.seats.availability(id);
+  }
+
+  @Get('waitlist/me')
+  @SkipCheckPermission()
+  myWaitlist(@User() user: IUser) {
+    return this.seats.mine(user);
+  }
+
+  @Get('waitlist/overview')
+  @SkipCheckPermission()
+  waitlistOverview(@User() user: IUser) {
+    return this.seats.overview(user);
+  }
+
+  @Post('waitlist/classes/:id')
+  @SkipCheckPermission()
+  joinWaitlist(@Param('id') id: string, @User() user: IUser) {
+    return this.enrollmentsService.joinWaitlist(id, user);
+  }
+
+  @Post('waitlist/:id/accept')
+  @SkipCheckPermission()
+  acceptOffer(@Param('id') id: string, @User() user: IUser) {
+    return this.enrollmentsService.acceptOffer(id, user);
+  }
+
+  @Delete('waitlist/:id')
+  @SkipCheckPermission()
+  leaveWaitlist(@Param('id') id: string, @User() user: IUser) {
+    return this.enrollmentsService.leaveWaitlist(id, user);
+  }
 
   @Post('register')
   @SkipCheckPermission()

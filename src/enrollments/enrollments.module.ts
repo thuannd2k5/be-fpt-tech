@@ -8,6 +8,9 @@ import { Invoice, InvoiceSchema } from '../invoices/schemas/invoice.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { Role, RoleSchema } from '../roles/schemas/role.schema';
 import { Course, CourseSchema } from '../courses/schemas/course.schema';
+import { Notification, NotificationSchema } from '../notifications/schemas/notification.schema';
+import { SeatOffer, SeatOfferSchema } from './schemas/seat-offer.schema';
+import { SeatOffersService } from './seat-offers.service';
 
 @Module({
   imports: [MongooseModule.forFeature([
@@ -16,10 +19,12 @@ import { Course, CourseSchema } from '../courses/schemas/course.schema';
     { name: Invoice.name, schema: InvoiceSchema },
     { name: User.name, schema: UserSchema },
     { name: Role.name, schema: RoleSchema },
-    { name: Course.name, schema: CourseSchema }
+    { name: Course.name, schema: CourseSchema },
+    { name: Notification.name, schema: NotificationSchema },
+    { name: SeatOffer.name, schema: SeatOfferSchema },
   ])],
   controllers: [EnrollmentsController],
-  providers: [EnrollmentsService],
+  providers: [EnrollmentsService, SeatOffersService],
   exports: [EnrollmentsService],
 })
 export class EnrollmentsModule { }

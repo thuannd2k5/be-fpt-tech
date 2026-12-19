@@ -52,6 +52,9 @@ export class User {
     sessionVersion: number;
 
     @Prop({ select: false })
+    enrollmentRevision?: number;
+
+    @Prop({ select: false })
     passwordResetHash?: string;
 
     @Prop({ select: false })

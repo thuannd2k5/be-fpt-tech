@@ -47,6 +47,9 @@ export class Classroom {
     @Prop({ enum: Object.values(ClassroomStatus) })
     status: ClassroomStatus;
 
+    @Prop({ select: false })
+    enrollmentRevision?: number;
+
     @Prop({ type: Object })
     createdBy: {
         _id: mongoose.Schema.Types.ObjectId,

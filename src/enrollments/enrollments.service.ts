@@ -1,7 +1,7 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateEnrollmentDto } from './dto/create-enrollment.dto';
 import { UpdateEnrollmentDto } from './dto/update-enrollment.dto';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Enrollment, EnrollmentDocument, EnrollmentStatus } from './schemas/enrollment.schema';
 import { SoftDeleteModel } from 'mongoose-delete';
 import mongoose from 'mongoose';
@@ -15,6 +15,7 @@ import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { STUDENT_ROLE, USER_ROLE } from '../databases/sample';
 import { Course, CourseDocument } from '../courses/schemas/course.schema';
 import { isAdmin, isConsultant, isManager, isTeacher, needsTeacherReview, requireScope, roleName } from '../users/role-scope';
+import { SeatOffersService } from './seat-offers.service';
 
 @Injectable()
 export class EnrollmentsService {
@@ -25,36 +26,31 @@ export class EnrollmentsService {
     @InjectModel(User.name) private userModel: SoftDeleteModel<UserDocument>,
     @InjectModel(Role.name) private roleModel: SoftDeleteModel<RoleDocument>,
     @InjectModel(Course.name) private courseModel: SoftDeleteModel<CourseDocument>,
+    @InjectConnection() private readonly connection: mongoose.Connection,
+    private readonly seats: SeatOffersService,
   ) { }
 
   async create(createEnrollmentDto: CreateEnrollmentDto, user: IUser) {
     requireScope(isAdmin(user) || isManager(user) || isConsultant(user));
-    if (isConsultant(user)) return this.registerStudent(createEnrollmentDto, user);
-    await this.ensureNotEnrolledInCourse(createEnrollmentDto.student_id, createEnrollmentDto.class_id);
-    await this.ensureClassHasSpace(createEnrollmentDto.class_id);
-    const enrollment = await this.createEnrollment(createEnrollmentDto, user);
-    await this.updateClassCapacityStatus(createEnrollmentDto.class_id);
-    return enrollment;
+    return this.connection.transaction(session => this.registerStudent(createEnrollmentDto, user, session));
   }
 
   async registerForSelf(createEnrollmentDto: CreateEnrollmentDto, user: IUser) {
     if (String(createEnrollmentDto.student_id) !== String(user._id)) {
       throw new ForbiddenException('Bạn chỉ có thể đăng ký khóa học cho tài khoản của mình.');
     }
-    return this.registerStudent(createEnrollmentDto, user);
+    return this.connection.transaction(session => this.registerStudent(createEnrollmentDto, user, session));
   }
 
   async enrollConsultedStudent(studentId: string, classId: string, user: IUser, session: mongoose.ClientSession) {
     requireScope(isConsultant(user) || isAdmin(user));
-    // Serialize conversions competing for the same student or the last seats of a class.
-    await this.userModel.updateOne({ _id: studentId }, { $currentDate: { updatedAt: true } }, { session }).exec();
-    await this.classroomModel.updateOne({ _id: classId }, { $currentDate: { updatedAt: true } }, { session }).exec();
     return this.registerStudent({ student_id: studentId, class_id: classId }, user, session);
   }
 
-  private async registerStudent(createEnrollmentDto: CreateEnrollmentDto, user: IUser, session?: mongoose.ClientSession) {
-    const studentId = createEnrollmentDto.student_id;
-    const currentUser = await this.userModel.findById(studentId).session(session || null)
+  private async lockLearner(studentId: string, session: mongoose.ClientSession) {
+    const currentUser = await this.userModel.findOneAndUpdate(
+      { _id: studentId }, { $inc: { enrollmentRevision: 1 } }, { session, timestamps: false },
+    )
       .populate({ path: 'role', select: 'name' })
       .exec();
     const role = currentUser?.role as unknown as { name?: string } | undefined;
@@ -64,17 +60,27 @@ export class EnrollmentsService {
         ![STUDENT_ROLE, 'HOC VIEN', USER_ROLE].includes(currentRole)) {
       throw new ForbiddenException('Chỉ tài khoản học viên mới được đăng ký khóa học.');
     }
+    return currentRole;
+  }
 
-    const classroom = await this.classroomModel.findOne({
-      _id: createEnrollmentDto.class_id,
-      status: 'OPEN',
-    }).session(session || null).exec();
-    if (!classroom) {
-      throw new BadRequestException('Lớp học không tồn tại hoặc đã ngừng tuyển sinh.');
-    }
-
+  private async registerStudent(createEnrollmentDto: CreateEnrollmentDto, user: IUser, session: mongoose.ClientSession, offerId?: string) {
+    const studentId = createEnrollmentDto.student_id;
+    const currentRole = await this.lockLearner(studentId, session);
+    const classroom = await this.seats.lockClass(createEnrollmentDto.class_id, session);
+    if (!classroom) throw new NotFoundException('Không tìm thấy lớp học.');
     await this.ensureNotEnrolledInCourse(studentId, createEnrollmentDto.class_id, session);
-    await this.ensureClassHasSpace(createEnrollmentDto.class_id, session);
+    await this.ensureClassHasSpace(createEnrollmentDto.class_id, session, true);
+    const now = new Date();
+    const available = await this.seats.offerNext(classroom, session, now);
+    const capacity = Number(classroom.max_student);
+    if (offerId) {
+      const offer = await this.seats.entries.findOne({
+        _id: offerId, class_id: classroom._id, student_id: studentId, status: 'OFFERED', expires_at: { $gt: now },
+      }).session(session).lean().exec();
+      if (!offer) throw new ConflictException('Lời mời đã hết hạn hoặc chưa đến lượt của bạn.');
+    } else if (Number.isSafeInteger(capacity) && capacity > 0 && available <= 0) {
+      throw new ConflictException('Lớp đang đầy hoặc chỗ đã được giữ. Bạn có thể tham gia danh sách chờ.');
+    }
 
     let studentRole = null;
     if (currentRole === USER_ROLE) {
@@ -94,8 +100,18 @@ export class EnrollmentsService {
 
     const enrollment = await this.createEnrollment({
       ...createEnrollmentDto,
-      status: EnrollmentStatus.WAITING_PAYMENT,
+      status: !offerId && (isAdmin(user) || isManager(user)) ? createEnrollmentDto.status || EnrollmentStatus.WAITING_PAYMENT : EnrollmentStatus.WAITING_PAYMENT,
     }, user, session);
+    if (offerId) {
+      await this.seats.entries.updateOne(
+        { _id: offerId }, { $set: { status: 'ACCEPTED', enrollment_id: enrollment._id } }, { session },
+      ).exec();
+    } else {
+      await this.seats.entries.updateOne(
+        { class_id: classroom._id, student_id: studentId, status: { $in: ['OFFERED', 'WAITING'] } },
+        { $set: { status: 'ACCEPTED', enrollment_id: enrollment._id } }, { session },
+      ).exec();
+    }
     await this.updateClassCapacityStatus(createEnrollmentDto.class_id, session);
     if (studentRole) {
       await this.userModel.updateOne(
@@ -107,6 +123,52 @@ export class EnrollmentsService {
       ).exec();
     }
     return enrollment;
+  }
+
+  async joinWaitlist(classId: string, user: IUser) {
+    return this.connection.transaction(async (session) => {
+      await this.lockLearner(user._id, session);
+      const classroom = await this.seats.lockClass(classId, session);
+      if (!classroom || !['OPEN', 'FULL'].includes(classroom.status)) throw new BadRequestException('Lớp đã ngừng tuyển sinh.');
+      const course = await this.courseModel.findById(classroom.course_id).select('status').session(session).lean().exec();
+      if (!course || course.status?.toUpperCase() === 'INACTIVE') throw new BadRequestException('Khóa học đã ngừng tuyển sinh.');
+      const capacity = Number(classroom.max_student);
+      if (!Number.isSafeInteger(capacity) || capacity <= 0) throw new BadRequestException('Lớp chưa có sĩ số hợp lệ.');
+      await this.ensureNotEnrolledInCourse(user._id, classId, session);
+      await this.seats.offerNext(classroom, session);
+      const identity = { class_id: classId, student_id: user._id };
+      const previous = await this.seats.entries.findOne(identity).session(session).lean().exec();
+      if (previous && ['WAITING', 'OFFERED'].includes(previous.status)) return previous;
+      const row = await this.seats.entries.findOneAndUpdate(
+        identity, { $set: { status: 'WAITING', queued_at: new Date() }, $unset: { expires_at: 1, enrollment_id: 1 } },
+        { upsert: true, new: true, session },
+      ).lean().exec();
+      await this.seats.offerNext(classroom, session);
+      return this.seats.entries.findById(row._id).session(session).lean().exec();
+    });
+  }
+
+  async acceptOffer(id: string, user: IUser) {
+    if (!mongoose.Types.ObjectId.isValid(id)) throw new NotFoundException('Không tìm thấy lời mời.');
+    return this.connection.transaction(async (session) => {
+      const offer = await this.seats.entries.findOne({ _id: id, student_id: user._id }).session(session).lean().exec();
+      if (!offer) throw new NotFoundException('Không tìm thấy lời mời.');
+      if (offer.status === 'ACCEPTED' && offer.enrollment_id) return { _id: offer.enrollment_id };
+      return this.registerStudent({ student_id: String(user._id), class_id: String(offer.class_id) }, user, session, id);
+    });
+  }
+
+  async leaveWaitlist(id: string, user: IUser) {
+    if (!mongoose.Types.ObjectId.isValid(id)) throw new NotFoundException('Không tìm thấy yêu cầu giữ chỗ.');
+    return this.connection.transaction(async (session) => {
+      const offer = await this.seats.entries.findOne({ _id: id, student_id: user._id }).session(session).lean().exec();
+      if (!offer) throw new NotFoundException('Không tìm thấy yêu cầu giữ chỗ.');
+      if (!['WAITING', 'OFFERED'].includes(offer.status)) return offer;
+      const classroom = await this.seats.lockClass(offer.class_id, session);
+      const updated = await this.seats.entries.findByIdAndUpdate(id, { $set: { status: 'CANCELLED' } }, { session, new: true }).lean().exec();
+      if (classroom) await this.seats.offerNext(classroom, session);
+      return updated;
+    });
   }
 
   private async createEnrollment(createEnrollmentDto: CreateEnrollmentDto, user: IUser, session?: mongoose.ClientSession) {
@@ -169,9 +231,9 @@ export class EnrollmentsService {
     }
   }
 
-  private async ensureClassHasSpace(classroomId: string, session?: mongoose.ClientSession) {
+  private async ensureClassHasSpace(classroomId: string, session?: mongoose.ClientSession, includeFull = false) {
     const classroom = await this.classroomModel.findById(classroomId).session(session || null).select('status max_student course_id').lean().exec();
-    if (!classroom || classroom.status !== 'OPEN') {
+    if (!classroom || (classroom.status !== 'OPEN' && !(includeFull && classroom.status === 'FULL'))) {
       throw new BadRequestException('Lớp học không còn nhận đăng ký.');
     }
 
@@ -260,7 +322,11 @@ export class EnrollmentsService {
       .exec();
   }
 
-  async cancelMine(id: string, user: IUser) {
+  cancelMine(id: string, user: IUser) {
+    return this.connection.transaction(session => this.cancelEnrollment(id, user, session));
+  }
+
+  private async cancelEnrollment(id: string, user: IUser, session: mongoose.ClientSession) {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Mã đăng ký không hợp lệ.');
     }
@@ -268,7 +334,7 @@ export class EnrollmentsService {
     const enrollment = await this.enrollmentModel.findOne({
       _id: id,
       student_id: user._id,
-    }).select('class_id status').lean().exec();
+    }).select('class_id status').session(session).lean().exec();
     if (!enrollment) {
       throw new ForbiddenException('Không tìm thấy đăng ký thuộc tài khoản của bạn.');
     }
@@ -279,8 +345,10 @@ export class EnrollmentsService {
       throw new BadRequestException('Không thể hủy đăng ký đã hoàn thành.');
     }
 
+    const classroom = await this.seats.lockClass(String(enrollment.class_id), session);
     const invoice = await this.invoiceModel.findOne({ enrollment_id: id })
       .select('status')
+      .session(session)
       .lean()
       .exec();
     const invoiceStatus = invoice?.status?.toUpperCase();
@@ -294,7 +362,7 @@ export class EnrollmentsService {
         {
           status: 'CANCELLED',
           updatedBy: { _id: user._id, email: user.email },
-        },
+        }, { session },
       ).exec();
       if (!invoiceUpdate.matchedCount) {
         throw new BadRequestException('Hóa đơn đã thay đổi. Vui lòng tải lại trang.');
@@ -306,42 +374,57 @@ export class EnrollmentsService {
       {
         status: EnrollmentStatus.CANCELLED,
         updatedBy: { _id: user._id, email: user.email },
-      },
+      }, { session },
     ).exec();
     if (!enrollmentUpdate.matchedCount) {
-      if (invoice) {
-        await this.invoiceModel.updateOne(
-          { enrollment_id: id, status: 'CANCELLED' },
-          { status: invoice.status },
-        ).exec();
-      }
       throw new BadRequestException('Không thể hủy đăng ký. Vui lòng tải lại trang.');
     }
 
-    await this.updateClassCapacityStatus(String(enrollment.class_id));
+    await this.updateClassCapacityStatus(String(enrollment.class_id), session);
+    if (classroom) await this.seats.offerNext(classroom, session);
     return enrollmentUpdate;
   }
 
   async update(updateEnrollmentDto: UpdateEnrollmentDto, user: IUser) {
-    const enrollment = await this.enrollmentModel.findById(updateEnrollmentDto._id).select('class_id status').lean().exec();
-    if (!enrollment) return { matchedCount: 0, modifiedCount: 0 };
-    if (enrollment.status === 'CANCELLED' && updateEnrollmentDto.status && updateEnrollmentDto.status !== 'CANCELLED') {
-      await this.ensureClassHasSpace(String(enrollment.class_id));
-    }
-    const result = await this.enrollmentModel.updateOne(
-      { _id: updateEnrollmentDto._id },
-      { ...updateEnrollmentDto, updatedBy: { _id: user._id, email: user.email } },
-    );
-    await this.updateClassCapacityStatus(String(enrollment.class_id));
-    return result;
+    requireScope(isAdmin(user) || isManager(user));
+    return this.connection.transaction(async (session) => {
+      const { _id, class_id, student_id, status, register_date } = updateEnrollmentDto;
+      const enrollment = await this.enrollmentModel.findById(_id).select('class_id student_id status').session(session).lean().exec();
+      if (!enrollment) return { matchedCount: 0, modifiedCount: 0 };
+      if ((class_id && String(enrollment.class_id) !== class_id) || (student_id && String(enrollment.student_id) !== student_id)) {
+        throw new BadRequestException('Không thể đổi lớp hoặc học viên bằng thao tác chỉnh sửa ghi danh.');
+      }
+      const classroom = await this.seats.lockClass(String(enrollment.class_id), session);
+      if (enrollment.status === 'CANCELLED' && status && status !== 'CANCELLED') {
+        await this.ensureClassHasSpace(String(enrollment.class_id), session, true);
+        if (!classroom || !await this.seats.offerNext(classroom, session)) throw new ConflictException('Lớp không còn chỗ trống.');
+      }
+      const result = await this.enrollmentModel.updateOne(
+        { _id },
+        { status, register_date, updatedBy: { _id: user._id, email: user.email } },
+        { session },
+      ).exec();
+      await this.updateClassCapacityStatus(String(enrollment.class_id), session);
+      if (classroom) await this.seats.offerNext(classroom, session);
+      return result;
+    });
   }
 
   async remove(id: string, user: IUser) {
+    requireScope(isAdmin(user) || isManager(user));
     if (!mongoose.Types.ObjectId.isValid(id)) return 'not found enrollment';
-    const enrollment = await this.enrollmentModel.findById(id).select('class_id').lean().exec();
-    await this.enrollmentModel.updateOne({ _id: id }, { deletedBy: { _id: user._id, email: user.email } });
-    const result = await this.enrollmentModel.delete({ _id: id });
-    if (enrollment) await this.updateClassCapacityStatus(String(enrollment.class_id));
-    return result;
+    return this.connection.transaction(async (session) => {
+      const enrollment = await this.enrollmentModel.findById(id).select('class_id').session(session).lean().exec();
+      if (!enrollment) throw new NotFoundException('Không tìm thấy ghi danh.');
+      const classroom = await this.seats.lockClass(String(enrollment.class_id), session);
+      const result = await this.enrollmentModel.updateOne(
+        { _id: id },
+        { deleted: true, deletedAt: new Date(), deletedBy: { _id: user._id, email: user.email } },
+        { session },
+      ).exec();
+      await this.updateClassCapacityStatus(String(enrollment.class_id), session);
+      if (classroom) await this.seats.offerNext(classroom, session);
+      return result;
+    });
   }
 }
