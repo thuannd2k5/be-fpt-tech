@@ -13,7 +13,7 @@ Phạm vi gồm backend NestJS và app Expo. Mỗi chức năng được kiểm 
 ## Vận hành lớp
 
 - [x] **4. Đề xuất lịch học bù.** Tìm phương án trong 15 ngày theo phòng, lịch giảng viên, số học viên trùng lịch và các buổi đã đổi lịch. Quản lý chọn phương án trong màn hình điều chỉnh buổi học. Backend kiểm tra lại phòng và lịch giảng viên khi lưu.
-- [ ] **5. Cảnh báo học viên cần hỗ trợ.** Tính tín hiệu từ điểm danh và điểm đã công bố. Hiển thị căn cứ cho giảng viên phụ trách. Tùy chọn AI soạn lời nhắc để giảng viên duyệt trước khi gửi. Kiểm tra dữ liệu thiếu và phạm vi lớp.
+- [x] **5. Cảnh báo học viên cần hỗ trợ.** Hiển thị căn cứ từ hai buổi đã điểm danh gần nhất và điểm đã công bố cho giảng viên phụ trách. Có bản nháp AI, mẫu dự phòng và xác nhận trước khi gửi thông báo.
 - [ ] **6. AI hỏi đáp quy chế.** Quản trị viên đăng và cập nhật nội dung quy chế. Học viên đặt câu hỏi và xem phần tài liệu được dùng. Chuyển câu hỏi sang tư vấn viên khi thiếu nguồn. Kiểm tra nguồn đã ngừng áp dụng và trường hợp không tìm thấy câu trả lời.
 
 ## Giảng dạy và học tập

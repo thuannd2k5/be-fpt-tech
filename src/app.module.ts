@@ -26,6 +26,7 @@ import { SchedulesModule } from './schedules/schedules.module';
 import { AcademicModule } from './academic/academic.module';
 import { CourseAdviceModule } from './course-advice/course-advice.module';
 import { ClassTransfersModule } from './class-transfers/class-transfers.module';
+import { LearnerSupportModule } from './learner-support/learner-support.module';
 import MongooseDelete from 'mongoose-delete';
 
 @Module({
@@ -69,6 +70,7 @@ import MongooseDelete from 'mongoose-delete';
     AcademicModule,
     CourseAdviceModule,
     ClassTransfersModule,
+    LearnerSupportModule,
   ],
   controllers: [AppController],
   providers: [AppService,
