@@ -20,4 +20,12 @@ Phạm vi gồm backend NestJS và app Expo. Mỗi chức năng được kiểm 
 
 - [x] **7. AI tạo câu hỏi từ bài giảng.** Giảng viên dán nội dung bài giảng để tạo bộ trắc nghiệm có chủ đề, đáp án, lời giải và trích đoạn nguyên văn. Có soạn thủ công, lưu nháp và công bố. Backend giữ kín đáp án đến khi nộp, chấm điểm và thống kê số lượt sai theo câu.
 - [x] **8. Hồ sơ năng lực có minh chứng.** Giảng viên ghi nhận kỹ năng, mức đạt và minh chứng cho học viên trong lớp. Học viên xem hồ sơ cá nhân, bật hoặc thu hồi liên kết. Hồ sơ công khai chỉ hiển thị tên và minh chứng của kỹ năng đã đạt hoặc thành thạo.
-- [ ] **9. AI lập kế hoạch ôn tập.** Dùng kết quả theo chủ đề và nhận xét đã công bố để đề xuất bài ôn theo tuần. Học viên xem căn cứ và đánh dấu tiến độ. Kiểm tra trường hợp dữ liệu ít và trường hợp Gemini tạm thời không dùng được.
+- [x] **9. AI lập kế hoạch ôn tập.** Dựa trên câu làm sai theo chủ đề, kỹ năng đang rèn luyện và kết quả đã công bố để lập kế hoạch tuần. Học viên thấy căn cứ và lưu tiến độ. Có hoạt động mẫu khi AI tạm thời không dùng được và thông báo khi chưa có dữ liệu.
+
+## Chuẩn bị demo
+
+1. Dùng MongoDB Atlas hoặc replica set, sau đó bật Gemini bằng biến môi trường backend.
+2. Tạo dữ liệu thử gồm một lớp đầy, hai học viên trong danh sách chờ, một lớp khác cùng khóa và một buổi học cần dời.
+3. Nhập một mục quy chế đã được phê duyệt. Dán nội dung bài giảng vào màn hình soạn bài kiểm tra, chỉnh bản nháp và công bố.
+4. Đăng nhập bằng tài khoản học viên, làm bài có một câu sai, mở kế hoạch ôn tập và đánh dấu một buổi đã hoàn thành.
+5. Ghi một minh chứng đạt, bật liên kết chia sẻ và kiểm thử thu hồi. Địa chỉ backend phải truy cập được từ thiết bị nhận liên kết.

@@ -30,6 +30,7 @@ import { LearnerSupportModule } from './learner-support/learner-support.module';
 import { PoliciesModule } from './policies/policies.module';
 import { QuizzesModule } from './quizzes/quizzes.module';
 import { SkillsModule } from './skills/skills.module';
+import { StudyPlansModule } from './study-plans/study-plans.module';
 import MongooseDelete from 'mongoose-delete';
 
 @Module({
@@ -77,6 +78,7 @@ import MongooseDelete from 'mongoose-delete';
     PoliciesModule,
     QuizzesModule,
     SkillsModule,
+    StudyPlansModule,
   ],
   controllers: [AppController],
   providers: [AppService,
