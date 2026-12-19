@@ -24,6 +24,7 @@ import { MessagesModule } from './messages/messages.module';
 import { DatabasesModule } from './databases/databases.module';
 import { SchedulesModule } from './schedules/schedules.module';
 import { AcademicModule } from './academic/academic.module';
+import { CourseAdviceModule } from './course-advice/course-advice.module';
 import MongooseDelete from 'mongoose-delete';
 
 @Module({
@@ -65,6 +66,7 @@ import MongooseDelete from 'mongoose-delete';
     DatabasesModule,
     SchedulesModule,
     AcademicModule,
+    CourseAdviceModule,
   ],
   controllers: [AppController],
   providers: [AppService,

@@ -10,6 +10,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { IUser } from '../users/user.interface';
 import { isAdmin, isConsultant, isLearner, isManager, needsTeacherReview, requireScope } from '../users/role-scope';
 import { EnrollmentsService } from '../enrollments/enrollments.service';
+import { Classroom, ClassroomDocument } from '../classrooms/schemas/classroom.schema';
 
 const inboxFilter = (user: IUser) => ({ $or: [{ consultant_id: user._id }, { consultant_id: null }] });
 const publicStatusFields = 'full_name course_name status createdAt updatedAt';
@@ -21,6 +22,7 @@ export class LeadsService {
     @InjectModel(User.name) private users: SoftDeleteModel<UserDocument>,
     @InjectConnection() private connection: Connection,
     private enrollments: EnrollmentsService,
+    @InjectModel(Classroom.name) private classrooms: SoftDeleteModel<ClassroomDocument>,
   ) {}
 
   private createDraft({ full_name, phone, email, course_name, note }: CreateLeadDto) {
@@ -34,10 +36,19 @@ export class LeadsService {
     });
   }
 
-  createMine(data: CreateLeadDto, user: IUser) {
+  async createMine(data: CreateLeadDto, user: IUser) {
     requireScope(isLearner(user) && !needsTeacherReview(user));
+    if (data.preferred_class_id) {
+      const classroom = await this.classrooms.findOne({ _id: data.preferred_class_id, status: { $in: ['OPEN', 'FULL'] } })
+        .select('course_id').populate<{ course_id: { name: string; status?: string } }>('course_id', 'name status').lean().exec();
+      if (!classroom?.course_id?.name || classroom.course_id.status?.toUpperCase() === 'INACTIVE') {
+        throw new BadRequestException('Lớp quan tâm hiện đã ngừng tuyển sinh.');
+      }
+      data = { ...data, course_name: classroom.course_id.name };
+    }
     return this.leadModel.create({
       ...this.createDraft({ ...data, email: user.email }),
+      preferred_class_id: data.preferred_class_id,
       requester_id: user._id,
       createdBy: { _id: user._id, email: user.email },
     });

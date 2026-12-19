@@ -27,6 +27,9 @@ export class Lead {
     @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Enrollment' })
     enrollment_id?: mongoose.Types.ObjectId;
 
+    @Prop({ type: mongoose.Schema.Types.ObjectId, ref: 'Classroom' })
+    preferred_class_id?: mongoose.Types.ObjectId;
+
     @Prop()
     status: string;
 

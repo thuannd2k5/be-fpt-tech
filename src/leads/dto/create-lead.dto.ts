@@ -22,6 +22,10 @@ export class CreateLeadDto {
     consultant_id?: string;
 
     @IsOptional()
+    @IsMongoId()
+    preferred_class_id?: string;
+
+    @IsOptional()
     @IsString()
     status?: string;
 

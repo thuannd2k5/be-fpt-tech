@@ -25,6 +25,6 @@ import { SeatOffersService } from './seat-offers.service';
   ])],
   controllers: [EnrollmentsController],
   providers: [EnrollmentsService, SeatOffersService],
-  exports: [EnrollmentsService],
+  exports: [EnrollmentsService, SeatOffersService],
 })
 export class EnrollmentsModule { }
