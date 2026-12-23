@@ -10,7 +10,7 @@ export class GeminiService {
   async generateJson(userId: string, instructions: string, input: unknown, schema: object): Promise<unknown> {
     const key = this.config.get<string>('GEMINI_API_KEY')?.trim();
     if (!key) throw new ServiceUnavailableException('AI chưa được cấu hình.');
-    const model = this.config.get<string>('GEMINI_MODEL')?.trim() || 'gemini-2.5-flash-lite';
+    const model = this.config.get<string>('GEMINI_MODEL')?.trim() || 'gemini-3.1-flash-lite';
     if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new ServiceUnavailableException('Mô hình AI chưa được cấu hình đúng.');
 
     const now = Date.now();
@@ -29,9 +29,10 @@ export class GeminiService {
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
         generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema, temperature: 0.2 },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(35000),
     }).catch(() => { throw new ServiceUnavailableException('Không thể kết nối dịch vụ AI.'); });
 
+    if (response.status === 404) throw new ServiceUnavailableException('Mô hình AI không khả dụng. Vui lòng kiểm tra GEMINI_MODEL.');
     if (response.status === 429) throw new HttpException('Dịch vụ AI đang đạt giới hạn sử dụng.', 429);
     if (!response.ok) throw new ServiceUnavailableException('Dịch vụ AI tạm thời không khả dụng.');
     try {

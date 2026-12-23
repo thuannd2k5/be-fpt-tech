@@ -40,6 +40,7 @@ export class PoliciesService {
     if (!question.trim()) throw new BadRequestException('Nhập câu hỏi về quy chế.');
     const terms = [...new Set(words(question).filter(word => word.length > 1 && !stopWords.has(word)))];
     const articles = await this.articles.find({ published: true }).select('title section body').lean().exec();
+    if (!articles.length) return { source: 'empty', answer: '', sources: [] };
     const matched = articles.map(article => {
       const headings = new Set(words(`${article.title} ${article.section}`));
       const bodyWords = new Set(words(article.body));

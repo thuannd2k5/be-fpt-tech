@@ -97,8 +97,12 @@ export class StudyPlansService {
     const week = currentWeek();
     const key = { student_id: user._id, week };
     const existing = await this.plans.findOne(key).select('week source tasks').lean().exec();
-    if (existing) return { week, plan: existing, insufficient: false };
-    const signals = await this.signals(user._id);
+    if (existing && (existing.source === 'ai' || existing.tasks.every(task => task.done))) {
+      return { week, plan: existing, insufficient: false };
+    }
+    const signals = existing
+      ? existing.tasks.filter(task => !task.done).map(task => ({ topic: task.topic, reason: task.reason, priority: 1 }))
+      : await this.signals(user._id);
     if (!signals.length) return { week, plan: null, insufficient: true };
 
     const tasks: StudyTask[] = signals.map((signal, index) => ({
@@ -129,6 +133,19 @@ export class StudyPlansService {
       }
     } catch {
       // The local learning activities are available while AI is offline.
+    }
+    if (existing) {
+      if (source === 'template') return { week, plan: existing, insufficient: false };
+      const updates: Record<string, string | number> = { source };
+      existing.tasks.forEach((task, index) => {
+        const suggestion = tasks.find(item => item.topic === task.topic);
+        if (!task.done && suggestion) {
+          updates[`tasks.${index}.activity`] = suggestion.activity;
+          updates[`tasks.${index}.minutes`] = suggestion.minutes;
+        }
+      });
+      await this.plans.updateOne({ ...key, source: 'template', tasks: existing.tasks }, { $set: updates });
+      return this.read(user);
     }
     try {
       const plan = await this.plans.findOneAndUpdate(key, { $setOnInsert: { tasks, source } }, { new: true, upsert: true })
