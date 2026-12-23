@@ -11,7 +11,9 @@ import aqp from 'api-query-params';
 import { Role, RoleDocument } from '../roles/schemas/role.schema';
 import { USER_ROLE } from '../databases/sample';
 import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
-import { isAdmin, isConsultant, isManager, needsTeacherReview, requireScope, roleName } from './role-scope';
+import { isAdmin, isConsultant, isManager, isStudent, isTeacher, needsTeacherReview, requireScope, roleName } from './role-scope';
+import { Enrollment, EnrollmentStatus } from '../enrollments/schemas/enrollment.schema';
+import { Classroom, ClassroomStatus } from '../classrooms/schemas/classroom.schema';
 
 const resetEmail = (email: string) =>
   new RegExp('^' + email.trim().replace(/[$.*+?^{}()|[\]\\]/g, '\\$&') + '$', 'i');
@@ -23,7 +25,9 @@ export class UsersService {
     private userModel: SoftDeleteModel<UserDocument>,
 
     @InjectModel(Role.name)
-    private roleModel: SoftDeleteModel<RoleDocument>
+    private roleModel: SoftDeleteModel<RoleDocument>,
+    @InjectModel(Enrollment.name) private enrollments: mongoose.Model<Enrollment>,
+    @InjectModel(Classroom.name) private classrooms: mongoose.Model<Classroom>,
   ) { }
 
   hashPassword = async (password: string) => {
@@ -345,6 +349,47 @@ export class UsersService {
     };
   }
 
+  private async contactScope(user: IUser, replyTo?: string) {
+    if (!isStudent(user) && !isTeacher(user)) return {};
+    const roles = await this.roleModel.find({}).select('name').lean().exec();
+    const roleIds = (matches: (person: IUser) => boolean) =>
+      roles.filter(role => matches({ role: { name: role.name } } as IUser)).map(role => role._id);
+    const staff = { role: { $in: roleIds(person => isConsultant(person) || (isTeacher(user) && isManager(person))) } };
+    if (isTeacher(user) && !replyTo) return staff;
+
+    const studentId = isStudent(user) ? user._id : replyTo;
+    const rows = await this.enrollments.find({ student_id: studentId, status: EnrollmentStatus.STUDYING })
+      .select('class_id').lean().exec();
+    if (!rows.length) return staff;
+    const classes = await this.classrooms.find({
+      _id: { $in: rows.map(row => row.class_id) },
+      status: { $nin: [ClassroomStatus.CANCELLED, ClassroomStatus.COMPLETED] },
+    }).select('teacher_id').lean().exec();
+    const teachers = classes.map(row => row.teacher_id).filter(Boolean);
+    if (isTeacher(user)) {
+      if (!teachers.some(id => String(id) === String(user._id))) return staff;
+      return { $or: [staff, { role: { $in: roleIds(isStudent) }, _id: replyTo }] };
+    }
+    return { $or: [staff, { role: { $in: roleIds(isTeacher) }, _id: { $in: teachers } }] };
+  }
+
+  private async recipientFilter(user: IUser, replyTo?: string) {
+    requireScope(!needsTeacherReview(user));
+    return {
+      _id: { $ne: user._id },
+      status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] },
+      ...await this.contactScope(user, replyTo),
+    };
+  }
+
+  async assertRecipients(user: IUser, ids: string[], replyTo?: string) {
+    const peers = [...new Set(ids.filter(id => id && id !== String(user._id)))];
+    const scope = await this.recipientFilter(user, replyTo);
+    requireScope(peers.length > 0 && await this.userModel.countDocuments({
+      $and: [scope, { _id: { $in: peers } }],
+    }) === peers.length, 'Bạn không có quyền nhắn tin cho người nhận này.');
+  }
+
   async findContacts(currentPage: number, limit: number, user: IUser, search = '') {
     requireScope(!needsTeacherReview(user));
     if (typeof search !== 'string' || search.length > 100) {
@@ -354,11 +399,8 @@ export class UsersService {
     const match = term ? new RegExp(term.replace(/[$.*+?^{}()|[\]\\]/g, '\\$&'), 'i') : undefined;
     const current = Math.max(1, currentPage || 1);
     const pageSize = Math.min(1000, Math.max(1, limit || 20));
-    const filter = {
-      _id: { $ne: user._id },
-      status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] },
-      ...(match ? { $or: [{ name: match }, { email: match }] } : {}),
-    };
+    const scope = await this.recipientFilter(user);
+    const filter = match ? { $and: [scope, { $or: [{ name: match }, { email: match }] }] } : scope;
     const [total, result] = await Promise.all([
       this.userModel.countDocuments(filter),
       this.userModel.find(filter).select('name email role').populate('role', 'name')

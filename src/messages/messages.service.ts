@@ -8,6 +8,7 @@ import { SoftDeleteModel } from 'mongoose-delete';
 import mongoose from 'mongoose';
 import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
+import { UsersService } from '../users/users.service';
 import { auditOwner, conversationScope } from '../conversations/conversation-scope';
 import { needsTeacherReview, requireScope } from '../users/role-scope';
 
@@ -19,7 +20,20 @@ export class MessagesService {
 
     @InjectModel(Conversation.name)
     private conversationModel: SoftDeleteModel<ConversationDocument>,
+    private readonly users: UsersService,
   ) {}
+
+  private async checkRecipients(conversationId: string, user: IUser) {
+    const room = await this.conversationModel.findOne({ _id: conversationId, ...conversationScope(user) })
+      .select('participants participant_id createdBy._id type').lean().exec();
+    if (!room) throw new NotFoundException('Không tìm thấy hội thoại.');
+    const ids = [...new Set([...(room.participants || []), room.participant_id, room.createdBy?._id]
+      .filter(Boolean).map(String))];
+    const creator = String(room.createdBy?._id || '');
+    const replyTo = ids.length === 2 && (!room.type || room.type === 'DIRECT') && creator !== String(user._id)
+      ? creator : undefined;
+    await this.users.assertRecipients(user, ids, replyTo);
+  }
 
   async create(createMessageDto: CreateMessageDto, user: IUser) {
     requireScope(!needsTeacherReview(user));
@@ -27,7 +41,7 @@ export class MessagesService {
     const content = createMessageDto.content.trim();
     if (!content || content.length > 4000) throw new BadRequestException('Nội dung tin nhắn phải có từ 1 đến 4000 ký tự.');
     const scope = { _id: conversation_id, ...conversationScope(user) };
-    if (!(await this.conversationModel.exists(scope))) throw new NotFoundException('Không tìm thấy hội thoại.');
+    await this.checkRecipients(conversation_id, user);
     const newMessage = await this.messageModel.create({
       conversation_id, content, message_type,
       sender_id: user._id,
@@ -92,7 +106,8 @@ export class MessagesService {
   }
 
   async update(updateMessageDto: UpdateMessageDto, user: IUser) {
-    await this.findOne(updateMessageDto._id, user);
+    const message = await this.findOne(updateMessageDto._id, user);
+    await this.checkRecipients(String(message.conversation_id), user);
     const content = updateMessageDto.content?.trim();
     if (!content || content.length > 4000) throw new BadRequestException('Nội dung tin nhắn không hợp lệ.');
     const result = await this.messageModel.updateOne(

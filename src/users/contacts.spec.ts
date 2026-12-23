@@ -16,15 +16,16 @@ describe('Contact search', () => {
     find: jest.fn().mockReturnValue(query),
     countDocuments: jest.fn().mockResolvedValue(26),
   };
-  const service = new UsersService(users as never, {} as never);
+  const service = new UsersService(users as never, {} as never, {} as never, {} as never);
 
   it('filters both count and page by literal, case-insensitive name or email', async () => {
     const { meta } = await service.findContacts(2, 25, viewer, '  an.+  ');
     const filter = users.find.mock.calls[0][0];
     expect(users.countDocuments).toHaveBeenCalledWith(filter);
-    expect(filter.$or[0].name.test('An.+ Nguyen')).toBe(true);
-    expect(filter.$or[1].email.test('AN.+@domain.vn')).toBe(true);
-    expect(filter.$or[0].name.test('Anh')).toBe(false);
+    const search = filter.$and[1].$or;
+    expect(search[0].name.test('An.+ Nguyen')).toBe(true);
+    expect(search[1].email.test('AN.+@domain.vn')).toBe(true);
+    expect(search[0].name.test('Anh')).toBe(false);
     expect(query.skip).toHaveBeenCalledWith(25);
     expect(meta.pages).toBe(2);
   });

@@ -7,7 +7,7 @@ import { SoftDeleteModel } from 'mongoose-delete';
 import mongoose from 'mongoose';
 import aqp from 'api-query-params';
 import { IUser } from '../users/user.interface';
-import { User, UserDocument } from '../users/schemas/user.schema';
+import { UsersService } from '../users/users.service';
 import { needsTeacherReview, requireScope } from '../users/role-scope';
 import { auditOwner, conversationScope } from './conversation-scope';
 
@@ -16,7 +16,7 @@ export class ConversationsService {
   constructor(
     @InjectModel(Conversation.name)
     private conversationModel: SoftDeleteModel<ConversationDocument>,
-    @InjectModel(User.name) private userModel: SoftDeleteModel<UserDocument>,
+    private readonly users: UsersService,
   ) {}
 
   private userPopulateOptions() {
@@ -53,10 +53,7 @@ export class ConversationsService {
     if (ids.length < 2 || ids.length > 50 || ids.some(id => !mongoose.Types.ObjectId.isValid(id)) || (direct && !targetObjId)) {
       throw new BadRequestException('Hãy chọn thành viên hợp lệ để bắt đầu trò chuyện.');
     }
-    const available = await this.userModel.countDocuments({
-      _id: { $in: ids }, status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] },
-    });
-    if (available !== ids.length) throw new BadRequestException('Có thành viên không thể nhận tin nhắn.');
+    await this.users.assertRecipients(user, ids);
 
     // Tìm kiếm hội thoại 1-1 đã có sẵn
     if (targetObjId && direct) {
