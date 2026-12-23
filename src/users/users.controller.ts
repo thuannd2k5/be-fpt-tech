@@ -37,8 +37,9 @@ export class UsersController {
     @Query('current') page: string,
     @Query('pageSize') limit: string,
     @User() user: IUser,
+    @Query('search') search?: string,
   ) {
-    return this.usersService.findContacts(+page || 1, +limit || 1000, user);
+    return this.usersService.findContacts(+page || 1, +limit || 1000, user, search);
   }
 
   @Patch('me')

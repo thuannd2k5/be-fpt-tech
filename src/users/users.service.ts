@@ -345,11 +345,20 @@ export class UsersService {
     };
   }
 
-  async findContacts(currentPage: number, limit: number, user: IUser) {
+  async findContacts(currentPage: number, limit: number, user: IUser, search = '') {
     requireScope(!needsTeacherReview(user));
+    if (typeof search !== 'string' || search.length > 100) {
+      throw new BadRequestException('Từ khóa tìm kiếm không hợp lệ.');
+    }
+    const term = search.trim();
+    const match = term ? new RegExp(term.replace(/[$.*+?^{}()|[\]\\]/g, '\\$&'), 'i') : undefined;
     const current = Math.max(1, currentPage || 1);
     const pageSize = Math.min(1000, Math.max(1, limit || 20));
-    const filter = { _id: { $ne: user._id }, status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] } };
+    const filter = {
+      _id: { $ne: user._id },
+      status: { $nin: ['INACTIVE', 'PENDING', 'REJECTED'] },
+      ...(match ? { $or: [{ name: match }, { email: match }] } : {}),
+    };
     const [total, result] = await Promise.all([
       this.userModel.countDocuments(filter),
       this.userModel.find(filter).select('name email role').populate('role', 'name')
