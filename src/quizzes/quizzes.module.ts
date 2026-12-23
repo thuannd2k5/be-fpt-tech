@@ -10,6 +10,17 @@ import { QuizMaterialDto, SaveQuizDto, SubmitQuizDto } from './quiz.dto';
 import { Quiz, QuizAttempt, QuizAttemptSchema, QuizSchema } from './quiz.schema';
 import { QuizzesService } from './quizzes.service';
 
+@Controller('student-quizzes')
+@SkipCheckPermission()
+class StudentQuizzesController {
+  constructor(private readonly quizzes: QuizzesService) {}
+
+  @Get()
+  list(@User() user: IUser) {
+    return this.quizzes.forStudent(user);
+  }
+}
+
 @Controller('class-quizzes/:classId')
 @SkipCheckPermission()
 class QuizzesController {
@@ -55,6 +66,6 @@ class QuizzesController {
     { name: QuizAttempt.name, schema: QuizAttemptSchema },
   ])],
   providers: [QuizzesService],
-  controllers: [QuizzesController],
+  controllers: [QuizzesController, StudentQuizzesController],
 })
 export class QuizzesModule {}

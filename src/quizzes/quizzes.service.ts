@@ -86,6 +86,32 @@ export class QuizzesService {
     return this.cleanQuestions(questions, input.material);
   }
 
+  async forStudent(user: IUser) {
+    requireScope(isStudent(user));
+    const enrollments = await this.enrollments.find({
+      student_id: user._id, status: { $in: [EnrollmentStatus.STUDYING, EnrollmentStatus.COMPLETED] },
+    }).select('class_id').lean().exec();
+    if (!enrollments.length) return [];
+    const invoices = await this.invoices.find({
+      enrollment_id: { $in: enrollments.map(row => row._id) }, status: 'PAID',
+    }).select('enrollment_id').lean().exec();
+    const paid = new Set(invoices.map(row => String(row.enrollment_id)));
+    const ids = enrollments.filter(row => paid.has(String(row._id))).map(row => row.class_id);
+    if (!ids.length) return [];
+    const classes = await this.classes.find({ _id: { $in: ids }, status: { $ne: 'CANCELLED' } })
+      .select('class_name').lean().exec();
+    const names = new Map(classes.map(row => [String(row._id), row.class_name]));
+    const quizzes = await this.quizzes.find({ class_id: { $in: classes.map(row => row._id) }, published: true })
+      .select('title class_id').sort({ updatedAt: -1, _id: -1 }).lean().exec();
+    const attempts = await this.attempts.find({ student_id: user._id, quiz_id: { $in: quizzes.map(row => row._id) } })
+      .select('quiz_id score').lean().exec();
+    const scores = new Map(attempts.map(row => [String(row.quiz_id), row.score]));
+    return quizzes.map(row => ({
+      _id: row._id, title: row.title, classId: row.class_id,
+      className: names.get(String(row.class_id)), score: scores.get(String(row._id)),
+    }));
+  }
+
   async list(classId: string, user: IUser): Promise<QuizSummary[]> {
     const teacher = await this.classAccess(classId, user);
     const quizzes = await this.quizzes.find({ class_id: classId, ...(teacher ? {} : { published: true }) })
