@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   Query,
+  Header,
 } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
@@ -20,10 +21,28 @@ import {
   User,
 } from '../decorator/customize';
 import { IUser } from '../users/user.interface';
+import { ReceivingAccountService, SaveReceivingAccountDto } from './receiving-account';
 
 @Controller('payments')
 export class PaymentsController {
-  constructor(private readonly paymentsService: PaymentsService, private readonly refunds: RefundsService) {}
+  constructor(
+    private readonly paymentsService: PaymentsService,
+    private readonly refunds: RefundsService,
+    private readonly receivingAccount: ReceivingAccountService,
+  ) {}
+
+  @Get('receiving-account')
+  @SkipCheckPermission()
+  @Header('Cache-Control', 'no-store')
+  getReceivingAccount(@User() user: IUser) {
+    return this.receivingAccount.get(user);
+  }
+
+  @Patch('receiving-account')
+  @SkipCheckPermission()
+  saveReceivingAccount(@Body() input: SaveReceivingAccountDto, @User() user: IUser) {
+    return this.receivingAccount.save(input, user);
+  }
 
   @Post('refunds')
   @SkipCheckPermission()
